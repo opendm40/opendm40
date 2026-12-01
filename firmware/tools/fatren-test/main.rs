@@ -398,7 +398,16 @@ fn vdisk_dump(a: &[String]) {
     });
     let s: Vec<String> = ranges.iter().map(|r| format!("{}-{}", r.0, r.1)).collect();
     println!("slow={} idle_none={} streaming_edges={}", s.join(","), idle, edges);
+    // DEBUG/MCUFLASH.BIN: its slow-bank sectors refused (also by
+    // read_block) while the stream runs, the sector before them served.
+    let (mlo, mhi) = vdisk::mcu_slow_range();
+    let mut b2 = vec![0u8; 512];
+    let mcu = !d.read_busy(mlo - 1, 1) && d.read_busy(mlo, 1) && d.read_busy(mhi - 1, 1) && d.read_busy(mlo - 1, 2)
+        && d.read_block(mlo - 1, &mut b2) && !d.read_block(mlo, &mut b2) && !d.read_block(mhi - 1, &mut b2);
+    println!("mcu_slow={}-{} mcu_edges={} total={}", mlo, mhi, mcu, d.block_count());
     hy3131::STREAMING.store(false, Relaxed);
+    let mcu_idle = !d.read_busy(mlo, mhi - mlo) && d.read_block(mlo, &mut b2);
+    println!("mcu_idle={}", mcu_idle);
     vdisk_write(&mut d, &a[1]);
     let (mut k, mut step) = (7, 0);
     while k < a.len() {

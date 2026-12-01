@@ -300,8 +300,10 @@ firmware, `stock/re/ANALYSIS.md` 1) show read protection level 1:
 with it a debugger cannot read or write the flash, and lifting it
 mass-erases the whole MCU flash: the Alientek bootloader, the FS-loader, the
 calibration and the UID-bound boot data. Use SWD only as a last resort, after
-the opendm40 backup ([the manual, Back up your meter](../docs/manual/README.md#back-up-your-meter)),
-and restore in the order given in its `INFO/BACKUP.TXT`.
+the opendm40 backup ([the manual, Back up your meter](../docs/manual/README.md#back-up-your-meter))
+including `DEBUG/MCUFLASH.BIN` (the whole 1 MiB flash, raw): written back at
+`0x08000000` it restores the flash as it was; or restore the parts in the
+order given in `INFO/BACKUP.TXT`.
 
 PA2's alternate function on the GD32F4 is USART1_TX, so the pad is labelled
 as a UART TX. The stock firmware never enables USART1 (per the RE notes), and

@@ -8,6 +8,9 @@ section named after the tag as the release notes; how to cut a release:
 ## Unreleased
 
 - **Scope: wide graph.** A swipe right on the right panel hides it; the graph and the measurement row take the whole width, with a 5th measurement (MF > Measure takes five). A swipe left from the right edge brings the panel back ([manual](docs/manual/README.md#the-scope-page)).
+- **USB disk: `DEBUG/MCUFLASH.BIN`**, a raw copy of the meter's whole 1 MB program memory (bootloader, update loader, calibration, firmware), for a repair with a hardware programmer ([manual](docs/manual/README.md#back-up-your-meter)).
+
+## v0.4.1 (2026-11-06)
 
 - Continuity and diode: the green band says **BEEP**, not **SHORT**: in continuity it comes on below about 67 Ω, which is not always a short. Ω has no beep and no band.
 
