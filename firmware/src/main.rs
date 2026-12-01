@@ -495,12 +495,17 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
             // `guard`; a function change is caught by the auto-stop below
             // first): the session ended; say so like the auto-stop (the
             // wave view: it closes with a note).
-            if was_wave {
+            // A stream that never locked says so (#331).
+            let nl = logger.no_lock();
+            if was_wave && nl {
+                app.wave_no_lock(&mut clk);
+                app.inrush_lost(&mut clk, "Stopped: no lock");
+            } else if was_wave {
                 app.wave_lost(&mut clk, "Wave stopped: DMM changed");
                 app.inrush_lost(&mut clk, "Stopped: DMM changed");
             } else {
                 for s in scpis.iter_mut() {
-                    s.set_err("Settings conflict");
+                    s.set_err(if nl { "Stream not locked" } else { "Settings conflict" });
                 }
             }
         }

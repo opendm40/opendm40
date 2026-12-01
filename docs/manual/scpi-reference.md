@@ -88,7 +88,7 @@ setting cannot take, e.g. `SOUR:FREQ 0`). The codes and texts:
 | -108 | `Parameter not allowed` | A parameter after a command that takes none (`*IDN? 1`, `READ? 2`). |
 | -109 | `Missing parameter` | A set command without its value (`SOUR:FREQ`). |
 | -113 | `Undefined header` | Unknown command, or a query form that does not exist. |
-| -200 | (its own text) | Other execution errors: `Upload not started`, `Not an update file`, `CRC mismatch`, `Verify failed`, `Rate too high for Bluetooth`, `Output buffer overflow` (Bluetooth: a reply did not fit the send buffer), ... |
+| -200 | (its own text) | Other execution errors: `Upload not started`, `Not an update file`, `CRC mismatch`, `Verify failed`, `Rate too high for Bluetooth`, `Stream not locked` (a `LOG:STATe ON` session whose stream never locked onto the chip's conversions ended by itself, `LOG:STATe?` is 0), `Output buffer overflow` (Bluetooth: a reply did not fit the send buffer), ... |
 | -203 | `Command protected` | Refused over Bluetooth (see below). |
 | -221 | `Settings conflict` | Not possible in the present state (wrong function, a logger running, the scope running, ...). Some add the reason after a colon or semicolon. |
 | -222 | `Data out of range` | A number outside what the setting takes; a range value above the largest range. |
