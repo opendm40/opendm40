@@ -1658,7 +1658,9 @@ To open it:
   its full-scale step) when the signal nears the top.
 - Timebase: 1 ms/div to 50 s/div. Sample rate: 76 800/s at 1 ms/div, down
   to 1200/s from 200 ms/div. Opens at 10 ms/div the first time, then at the
-  timebase you last used in it (until you switch the meter off).
+  timebase you last used in it (until you switch the meter off). If the
+  meter cannot lock onto the multimeter chip's conversions at 1 ms/div, the
+  view says "Wave: no lock at 1 ms/div" and goes on at 2 ms/div.
 - Coupling: AC V is AC-coupled; tap the first block's title to
   switch between the DC V and the AC V signal path. AC mV and the current
   paths are DC-coupled. DC A uses the AC A path (DC-coupled).

@@ -524,6 +524,9 @@ pub struct Logger {
     isr_rate: u32,
     isr_t0: u32,
     isr_retried: bool,
+    /// The last session ended because its stream never locked
+    /// (`lock_watch`), not on a bus conflict (`poll`, `no_lock`).
+    no_lock: bool,
     /// LOG:SRATe (AD2), S/s; 0 = DEFAULT_AD2_HZ.
     req_hz: u32,
     /// R26 low bits of the running AD2 session (preamble).
@@ -589,6 +592,7 @@ impl Logger {
             isr_rate: 0,
             isr_t0: 0,
             isr_retried: false,
+            no_lock: false,
             req_hz: 0,
             r26: 0,
             mode: 0,
@@ -861,6 +865,7 @@ impl Logger {
             self.isr_rate = rate;
             self.isr_t0 = unsafe { r32(DWT_CYCCNT) };
             self.isr_retried = false;
+            self.no_lock = false;
         }
         #[cfg(not(feature = "ad2-isr"))]
         let _ = on_isr;
@@ -901,6 +906,12 @@ impl Logger {
         }
     }
 
+    /// The last session ended (`poll` true) because its stream never
+    /// locked, not on a bus conflict.
+    pub fn no_lock(&self) -> bool {
+        self.no_lock
+    }
+
     /// The running (or last) session is the wave view's.
     pub fn wave(&self) -> bool {
         self.wave
@@ -938,7 +949,8 @@ impl Logger {
     /// Main-loop entry. With the stream ISR: no bus access; returns true
     /// once when the stream was stopped behind the logger's back (a
     /// main-loop bus access, hy3131 `guard`): the session is ended then and
-    /// main.rs reports "Settings conflict". Otherwise the main-loop sampler
+    /// main.rs reports "Settings conflict" (or, `no_lock`, that the stream
+    /// never locked). Otherwise the main-loop sampler
     /// (below); returns false.
     pub fn poll(&mut self) -> bool {
         if !self.active {
@@ -953,7 +965,11 @@ impl Logger {
             }
             #[cfg(feature = "ad2-isr")]
             if self.lock_watch() {
-                // Never locked: the session ends as a bus conflict does.
+                // Never locked: the session ends as a bus conflict does,
+                // flagged so the caller can say why (#331: "DMM changed" /
+                // "Settings conflict" hid a 76.8 kS/s stream that never
+                // locked).
+                self.no_lock = true;
                 hy::stream::stop();
                 isr::stopped();
                 self.isr = false;

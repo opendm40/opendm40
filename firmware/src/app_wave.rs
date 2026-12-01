@@ -336,6 +336,28 @@ impl App {
         self.toast(now, why, false);
     }
 
+    /// main.rs: the stream never locked (logger `no_lock`; the stream is
+    /// stopped). At 1 ms/div (76.8 kS/s, the hybrid frames: #331) the view
+    /// stays and goes on at 2 ms/div (38.4 kS/s, the plain DMA frames: the
+    /// timebase change restarts the stream, `wave_poll`); at any other
+    /// timebase it closes with that note.
+    pub fn wave_no_lock(&mut self, clk: &mut Clock) {
+        if !self.scope.wave_on() {
+            return;
+        }
+        let now = clk.now_ms();
+        if !self.scope.wave_tb_min() {
+            self.wave_lost(clk, "Wave stopped: no lock");
+            return;
+        }
+        self.scope.wave_dead();
+        self.wave_req = None;
+        let mut st = self.scope.s;
+        st.tb = scope::WAVE_TB_MIN + 1;
+        self.scope_set(st, now);
+        self.toast(now, "Wave: no lock at 1 ms/div", false);
+    }
+
     /// The scale of row `a` at the V/div shown when that is a step of
     /// this range (a screen step, or the step a range change was asked
     /// for: `wave_step_to`), else at the range's full scale (an

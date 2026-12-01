@@ -2791,6 +2791,12 @@ impl Scope {
         self.wave
     }
 
+    /// The wave view runs at its fastest timebase (1 ms/div).
+    pub fn wave_tb_min(&self) -> bool {
+        self.wave && self.s.tb <= WAVE_TB_MIN
+    }
+
+
     /// Start (or restart at another rate) the decoder's frame log stream
     /// (app_log.rs): BUF is lent (the stored record is gone), the DMA
     /// fills its first LOG_RING samples circularly at the table rate at or
