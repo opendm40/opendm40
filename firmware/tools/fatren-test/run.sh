@@ -34,7 +34,10 @@
 #   10. fsck.fat clean, label DM40, FAT16 / 512-byte sectors / 32 KiB
 #      clusters, root README.TXT + INFO DEBUG LOGS SCOPE SHOTS, the 7 INFO
 #      region files equal their sources, BACKUP.TXT sizes and CRC-32s match
-#      zlib, read-only attributes; write_block refused;
+#      zlib, read-only attributes; write_block refused; DEBUG/MCUFLASH.BIN
+#      == the 1 MiB flash image, its sectors from 0x08080000 refused while a
+#      stream runs; dm40fw.py flashimg on it (native, stock) == the flash
+#      with that update installed;
 #   11. INFO/FIRMWARE.BIN byte-identical to the installed update file (native
 #      build, stock dm40_v_2_6.bin, an unpadded 480010-byte body with a
 #      stored-as-is tail, a pack --pad image), dm40fw.py info + body CRC ok; no
@@ -463,6 +466,20 @@ for name, off in (('CALIB', 0), ('BOOTDATA', 0), ('LOADER', 0), ('FIRMWARE', 12 
                 want.append((lba0 + off // 512, lba0 + (size + 511) // 512))
 assert got == sorted(want), (got, sorted(want))
 print('ok: read_busy: none without a stream; with one exactly %s (CALIB / BOOTDATA / LOADER whole, the FIRMWARE.BIN tail)' % got)
+# DEBUG/MCUFLASH.BIN (DEBUG/ = cluster 3): its sectors from flash offset
+# 0x80000 to its end, the last of the volume; read_block refuses them too.
+line = [l for l in open(out) if l.startswith('mcu_slow=')][-1]
+m = re.match(r'mcu_slow=(\d+)-(\d+) mcu_edges=(\w+) total=(\d+)', line)
+assert m.group(3) == 'true', line
+assert [l for l in open(out) if l.startswith('mcu_idle=')][-1].strip() == 'mcu_idle=true'
+f = open(img, 'rb')
+f.seek((data + spc) * 512)
+blk = f.read(spc * 512)
+e = [blk[k:k + 32] for k in range(0, len(blk), 32) if blk[k:k + 11] == b'MCUFLASHBIN'][0]
+c, size = int.from_bytes(e[26:28], 'little'), int.from_bytes(e[28:32], 'little')
+lba0 = data + (c - 2) * spc
+assert size == 1 << 20 and (int(m.group(1)), int(m.group(2))) == (lba0 + 0x80000 // 512, lba0 + 2048) == (lba0 + 1024, int(m.group(4))), (line, c)
+print('ok: read_busy / read_block: MCUFLASH.BIN sectors %s-%s (0x08080000.., the volume\'s end) refused while streaming, served otherwise' % (m.group(1), m.group(2)))
 PY
 }
 # vdok <img> <flash1m>: fsck clean, label, geometry, every region file equal
@@ -504,6 +521,10 @@ if 'FIRMWARE.BIN' in rows:
     got = get('FIRMWARE.BIN'); r = rows['FIRMWARE.BIN']
     assert int(r[2]) == len(got) and int(r[3], 16) == zlib.crc32(got), r
 print('ok: 7 region files equal their sources, BACKUP.TXT sizes + CRC-32s match (%d lines)' % len(rows))
+mcu = subprocess.run(['mtype', '-i', img, '::DEBUG/MCUFLASH.BIN'], capture_output=True, check=True).stdout
+assert mcu == f and len(f) == 1 << 20, len(mcu)
+assert 'DEBUG/MCUFLASH.BIN = the whole MCU flash' in txt
+print('ok: DEBUG/MCUFLASH.BIN == the 1 MiB flash image, named in BACKUP.TXT')
 PY
     mattrib -i $1 ::INFO/CALIB.BIN | grep -qE "^ *A? *R|  R " && echo "ok: read-only attribute" || { mattrib -i $1 ::INFO/CALIB.BIN; echo "FAIL: attribute"; exit 1; }
 }
@@ -517,6 +538,16 @@ vdisk $W/f1m_native $VD
 vdok $VD $W/f1m_native
 vdslow $VD
 mcopy -n -i $VD ::INFO/FIRMWARE.BIN $W/fw.bin && fwok $W/fw.bin $NATIVE
+# dm40fw.py flashimg (the SWD image, hw/README.md): DEBUG/MCUFLASH.BIN with
+# an update file installed == the flash the FS-loader leaves (mkflash1m +
+# the marker); a dump that is not 1 MiB is refused.
+mcopy -n -i $VD ::DEBUG/MCUFLASH.BIN $W/mcu.bin
+for k in native stock; do
+    f=$NATIVE; [ $k = stock ] && f=$STOCK
+    python3 -I $FW flashimg $W/mcu.bin $f $W/swd_$k.bin >/dev/null && cmp $W/swd_$k.bin $W/f1m_$k || { echo "FAIL: flashimg $k"; exit 1; }
+done
+python3 -I $FW flashimg $W/fw.bin $NATIVE $W/swd_bad.bin 2>/dev/null && { echo "FAIL: flashimg took a short dump"; exit 1; }
+echo "ok: dm40fw.py flashimg: MCUFLASH.BIN + native / stock update file == the installed flash; a short dump refused"
 mtype -i $VD ::INFO/BACKUP.TXT
 [ $(grep -c " BIN\| TXT" $W/vdir) = 9 ] && echo "ok: INFO/: 9 files" || { echo "FAIL at line $LINENO"; exit 1; }
 vdisk $W/f1m_stock $VD

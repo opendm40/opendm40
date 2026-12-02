@@ -2274,6 +2274,7 @@ to switch between the two, as on the stock firmware ("USB Connect").
 | `SHOTS/` | Screenshots: `Snnn.BMP`, 480 × 320. |
 | `INFO/` | Your meter's calibration, boot data, chip ID and the running firmware as an update file. Copy it once as a [backup](#back-up-your-meter). |
 | `DEBUG/SPIFLASH.BIN` | A raw copy of the meter's 16 MB internal disk. |
+| `DEBUG/MCUFLASH.BIN` | A raw copy of the meter's whole 1 MB program memory: bootloader, update loader, calibration and firmware. |
 
 The meter keeps its files in a compact form and converts them to CSV when
 the computer reads them. A CSV file can therefore be much larger than the
@@ -2898,6 +2899,9 @@ Do this once, right after you install opendm40.
 2. Copy the whole `INFO/` folder to the computer.
 3. Optionally, also copy `DEBUG/SPIFLASH.BIN`: a raw copy of the meter's
    16 MB internal disk.
+4. Optionally, also copy `DEBUG/MCUFLASH.BIN`: a raw copy of the meter's
+   whole 1 MB program memory. Only a repair with a hardware programmer
+   needs it.
 
 Keep the copy off the meter, in a private place: it contains the
 calibration and the chip's unique ID of your unit.

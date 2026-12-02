@@ -2021,6 +2021,7 @@ the append-only allocation below).
 | `INFO/BACKUP.TXT` | Addresses, sizes, CRC-32s (zlib), UID, firmware version, loader record, restore notes. |
 | `INFO/FIRMWARE.BIN` | The running firmware as its vendor update file (`calbackup::FwFile`); only with a valid loader record and no hazardous last block. Reinstall: `tools/reload.sh --image FIRMWARE.BIN`, or copy it as `dm40fw.bin` to the loader's own disk. |
 | `DEBUG/SPIFLASH.BIN` | The raw 16 MiB SPI flash, read on access (`fsck.fat -n` / mtools on it show the internal FAT16). A host may keep it in its page cache: copy it right after mounting for a current image. |
+| `DEBUG/MCUFLASH.BIN` | The whole 1 MiB internal flash from `0x08000000`, raw (the backup before an SWD mass erase: everything, the gaps between the INFO regions included). Its sectors from `0x08080000` are refused (NOT READY) while the AD2 stream runs; no mirror. |
 | `LOGS/LOGnnn.CSV` | The CSV generated from each `LOGnnn.DLG` (dlog.rs `Gen`; the exact text of the old CSV writer). |
 | `SCOPE/SCOPnnn.CSV` | From `SCOPnnn.DLG`. |
 | `SHOTS/Snnn.BMP` | The screenshot, streamed from its SPI file (FAT chain cursor). |
@@ -2039,7 +2040,9 @@ INFO sources:
 
 Layout: clusters 2..6 = `INFO`, `DEBUG`, `LOGS`, `SCOPE`, `SHOTS` (one
 cluster each: 1024 slots), 7 = `README.TXT`, then the INFO files, then
-`SPIFLASH.BIN` (512 clusters), then the dynamic area. The INFO CRC-32s are
+`SPIFLASH.BIN` (512 clusters), then the dynamic area up to `MCUFLASH.BIN`
+in the last 32 clusters of the volume (`C_MCU`: the layout before it is
+unchanged). The INFO CRC-32s are
 computed once before USB attaches (`vdisk::init`, `native::before_usb`); the first table of LOGS / SCOPE
 / SHOTS too (`vdisk::boot_refresh`: a DLG's CSV size costs ~10 ms per 100 KB
 of logs; no media change for it).

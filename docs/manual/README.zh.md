@@ -1678,6 +1678,7 @@ time_s,value,unit,flags
 | `SHOTS/` | 截图：`Snnn.BMP`，480 × 320。 |
 | `INFO/` | 你这台表的校准、启动数据、芯片 ID，以及作为升级文件的当前固件。复制一次作为[备份](#备份你的表)。 |
 | `DEBUG/SPIFLASH.BIN` | 表的 16 MB 内部磁盘的原始副本。 |
+| `DEBUG/MCUFLASH.BIN` | 表的全部 1 MB 程序存储器的原始副本：bootloader、升级加载器、校准数据和固件。 |
 
 表以紧凑形式保存文件，在电脑读取时转换为 CSV。因此 CSV 文件可能比它在表上占用的空间大得多。
 
@@ -2179,6 +2180,7 @@ sigrok-cli -d scpi-dmm:conn=usbtmc/<bus>.<address> --samples 10
 1. 用 USB 线把表连到电脑。出现 opendm40 的 [U 盘](#u-盘)。
 2. 把整个 `INFO/` 文件夹复制到电脑。
 3. 也可以复制 `DEBUG/SPIFLASH.BIN`：表的 16 MB 内部磁盘的原始副本。
+4. 也可以复制 `DEBUG/MCUFLASH.BIN`：表的全部 1 MB 程序存储器的原始副本。只有用硬件编程器维修时才需要它。
 
 把副本保存在表以外的私密位置：它包含这台表的校准数据和芯片唯一 ID。
 
