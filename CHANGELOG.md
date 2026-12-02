@@ -7,6 +7,14 @@ section named after the tag as the release notes; how to cut a release:
 
 ## Unreleased
 
+### Fixed
+
+- **Wave view at 1 ms/div and the 76.8 kS/s data logger** on units whose
+  multimeter chip answers a little late at that bus speed: the view closed
+  after about 5 s ("Wave stopped: DMM changed") and the logger delivered no
+  samples (#331). The stream now locks on them, at about a third of the CPU
+  it took before.
+
 ## v0.4.1 (2026-11-06)
 
 A bug-fix release: an update or a restart from the scope or generator page

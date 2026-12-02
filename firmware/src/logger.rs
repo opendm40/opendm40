@@ -1456,7 +1456,7 @@ pub mod isr {
     /// The DMA frame in flight (hy3131 `stream::dma_*`): started by A, ended
     /// by the next entry. `on`: this session uses DMA frames; `hyb`: hybrid
     /// data frames (76.8 kS/s: the CPU sends the command, DMA the data, at
-    /// /8 with the CKPH = 1 data phase; `stream::hybrid_kick`).
+    /// /8 with the CKPH = 1 data phase, the probes too; `hyb_entry`).
     struct Dma {
         on: bool,
         hyb: bool,
@@ -1467,14 +1467,22 @@ pub mod isr {
         /// The RXB half of the DATA frame in flight.
         buf: u8,
         ts: u32,
+        /// Hybrid: a data frame a B entry ended but did not store (its
+        /// RXB half, stamp): the next A stores it after its data started
+        /// (`hyb_entry`), so B stays short.
+        held: bool,
+        held_buf: u8,
+        held_ts: u32,
     }
     const DATA: u8 = 0;
     const CLEAR: u8 = 1;
     const PROBE: u8 = 2;
     #[cfg_attr(target_os = "none", link_section = ".sram_bss")]
-    static mut DMA: Dma = Dma { on: false, hyb: false, pending: false, kind: 0, buf: 0, ts: 0 };
+    static mut DMA: Dma = Dma { on: false, hyb: false, pending: false, kind: 0, buf: 0, ts: 0, held: false, held_buf: 0, held_ts: 0 };
     /// The INTF frame: command (R1E, read) + one byte (the read period and
-    /// INTF bits 7..1: AD2F = bit 0 of the reply's byte 1); its replies.
+    /// INTF bits 7..1: AD2F = bit 0 of the reply's byte 1); its replies. A
+    /// hybrid session's probes B and C read INTF as a hybrid frame instead
+    /// (`hyb_entry`: TXI[1] out, INTF itself into RXI[0]).
     #[cfg_attr(target_os = "none", link_section = ".sram_bss")]
     static mut TXI: [u8; 2] = [0; 2];
     #[cfg_attr(target_os = "none", link_section = ".sram_bss")]
@@ -1504,6 +1512,15 @@ pub mod isr {
     /// (~3.2 us; at least 1.64: CS setup + command + one clock); the margin
     /// to an edge. The emulator's ISR runs these in less (~5.8 / 1.9 us):
     /// its A sits ~1.3 us later after the edge, inside the same window.
+    /// Measured since #331 (`hyb_entry`, hybrid probes, GD32F427, DWT,
+    /// feature isr-prof): A's last data bit ~7.7 us after its update, a
+    /// probe's INTF latch ~3.9 us (B; C ~4.1 when it waits for A's data).
+    /// With these constants (beta 8.6 us) B's latch sits on the edge, C's
+    /// latch comes ~1.0-1.2 us before the next one and A's command ~2.2 us
+    /// after the last one; B's entry (~4.2 us with its latency) ends just
+    /// before the next A, so a later B (a larger beta) would delay A. The
+    /// constants stay: they are the device's working point, not its frame
+    /// times (ad2pll `hybrid_frames_at_76k8` models the measured times).
     const HYB_FRAME: u32 = 370;
     const HYB_DELTA: u32 = 160;
     const HYB_DELTA_MIN: u32 = 82;
@@ -1588,7 +1605,7 @@ pub mod isr {
             let pll = &mut *core::ptr::addr_of_mut!(PLL);
             let dma = !ad1 && hy::stream::use_dma();
             let hyb = !ad1 && hy::stream::hybrid(dma);
-            *core::ptr::addr_of_mut!(DMA) = Dma { on: dma, hyb, pending: false, kind: DATA, buf: 0, ts: 0 };
+            *core::ptr::addr_of_mut!(DMA) = Dma { on: dma, hyb, pending: false, kind: DATA, buf: 0, ts: 0, held: false, held_buf: 0, held_ts: 0 };
             if dma {
                 *core::ptr::addr_of_mut!(TXB) = [(hy::R_AD2 << 1) | 1, 0xFF, 0xFF, 0xFF, 0xFF];
                 *core::ptr::addr_of_mut!(TXI) = [(hy::R_INTF << 1) | 1, 0xFF];
@@ -1601,6 +1618,8 @@ pub mod isr {
                 pll.gate = true;
                 if hyb {
                     pll.hybrid(HYB_DELTA, HYB_DELTA_MIN, HYB_MARGIN);
+                    #[cfg(feature = "isr-prof")]
+                    prof::apply_hyb(pll);
                 }
                 hy::stream::dma_setup(true);
             } else {
@@ -1608,6 +1627,10 @@ pub mod isr {
             }
         }
         LAT_PC.store(0, Relaxed);
+        #[cfg(feature = "isr-prof")]
+        prof::reset();
+        #[cfg(feature = "isr-prof")]
+        prof::calibrate();
         SLIPS.store(0, Relaxed);
         BUSY16.store(0, Relaxed);
         let pll = unsafe { &*core::ptr::addr_of!(PLL) };
@@ -1664,6 +1687,13 @@ pub mod isr {
     /// Main loop, after `hy::stream::stop`: keep the lock for the next one.
     pub(super) fn stopped() {
         unsafe {
+            // The sample a B entry held for the next A (`hyb_entry`): the
+            // ISR is off, its RXB half untouched, the ring the main loop's.
+            let d = &mut *core::ptr::addr_of_mut!(DMA);
+            if d.held && !RINGP.is_null() {
+                d.held = false;
+                dma_store(&mut *core::ptr::addr_of_mut!(PROD), &*RINGP, true, d.held_buf, d.held_ts);
+            }
             let pll = &*core::ptr::addr_of!(PLL);
             if (*core::ptr::addr_of!(DMA)).hyb {
                 if let Some(r) = pll.carry(true) {
@@ -1708,10 +1738,11 @@ pub mod isr {
             SLIPS.load(Relaxed),
             LAT_PC.load(Relaxed),
             // A DMA data frame still in flight (the last one of a stopped
-            // session is never stored) is not a lost conversion.
+            // session is never stored) is not a lost conversion, nor one a
+            // B entry holds for the next A (stored by `stopped`).
             p.periods.wrapping_sub(unsafe {
                 let d = &*core::ptr::addr_of!(DMA);
-                (d.pending && d.kind == DATA) as u32
+                (d.pending && d.kind == DATA) as u32 + d.held as u32
             }),
             {
                 let busy = BUSY16.load(Relaxed) as u64 * 16;
@@ -1732,13 +1763,19 @@ pub mod isr {
             return;
         }
         let t0 = r32(DWT_CYCCNT);
+        #[cfg(feature = "isr-prof")]
+        prof::begin(t0);
+        #[cfg(feature = "isr-prof")]
+        let pkind = if PLL.next_c { 2 } else if PLL.next_b { 1 } else { 0 };
         let ad1 = AD1;
         let flag = if ad1 { hy::INTF_AD1 } else { hy::INTF_AD2 };
         let ring = &*RINGP;
         let pll = &mut *core::ptr::addr_of_mut!(PLL);
         let p = &mut *core::ptr::addr_of_mut!(PROD);
         let d = &mut *core::ptr::addr_of_mut!(DMA);
-        if pll.next_b || pll.next_c {
+        if d.hyb {
+            hyb_entry(lat, t0, ring, pll, p, d);
+        } else if pll.next_b || pll.next_c {
             let c = pll.next_c;
             // A late B drops its probe; a late C too when its read could
             // come after the next edge (the hybrid geometry; c_late = MAX
@@ -1755,9 +1792,7 @@ pub mod isr {
             let prev = if d.pending { dma_end(d, ring, pll) } else { None };
             if d.on && (if c { lat <= pll.c_late } else { ok }) {
                 // The INTF read as a DMA frame (2 bytes: 5.1 us at /16 - a CPU
-                // frame, ~8 us, overran the B -> A interval at 38.4 kS/s; at
-                // /8 mode 0 in a hybrid session: 2.6 us, a marginal DO bit
-                // only blurs the probe).
+                // frame, ~8 us, overran the B -> A interval at 38.4 kS/s).
                 d.kind = if c { PROBE } else { CLEAR };
                 d.pending = true;
                 hy::stream::dma_kick(core::ptr::addr_of!(TXI) as *const u8, core::ptr::addr_of_mut!(RXI) as *mut u8, 2);
@@ -1771,7 +1806,7 @@ pub mod isr {
                 }
             }
             if let Some((buf, ts)) = prev {
-                dma_store(p, ring, d.hyb, buf, ts);
+                dma_store(p, ring, false, buf, ts);
             }
         } else {
             let (iv, probe) = pll.on_a();
@@ -1805,14 +1840,7 @@ pub mod isr {
                 d.kind = DATA;
                 d.pending = true;
                 d.buf ^= 1;
-                let tx = core::ptr::addr_of!(TXB) as *const u8;
-                let rx = core::ptr::addr_of_mut!(RXB[d.buf as usize]) as *mut u8;
-                if !d.hyb {
-                    hy::stream::dma_kick(tx, rx, 5);
-                } else if !hy::stream::hybrid_kick(*tx, tx.add(1), rx, 3) {
-                    d.pending = false;
-                    inc(&ring.timeouts);
-                }
+                hy::stream::dma_kick(core::ptr::addr_of!(TXB) as *const u8, core::ptr::addr_of_mut!(RXB[d.buf as usize]) as *mut u8, 5);
             } else {
                 let ts = p.now_us as u32;
                 let mut b = [0u8; 3];
@@ -1835,7 +1863,7 @@ pub mod isr {
                 }
             }
             if let Some((buf, ts)) = prev {
-                dma_store(p, ring, d.hyb, buf, ts);
+                dma_store(p, ring, false, buf, ts);
             }
         }
         inc(&ring.ticks);
@@ -1851,17 +1879,325 @@ pub mod isr {
         }
         if hy::stream::overrun() {
             inc(&ring.overruns);
+            prof::mark(13);
+        }
+        #[cfg(feature = "isr-prof")]
+        if (*core::ptr::addr_of!(DMA)).hyb {
+            prof::end(pkind, (lat << KSH) * (crate::clock::HCLK_HZ / COUNT_HZ));
+        }
+    }
+
+    /// ISR phase stamps (feature isr-prof, DBG:ISRP?): per entry kind (A,
+    /// B, C) of a hybrid session, the count, the summed entry latency and,
+    /// per mark, the summed and the largest DWT cycles from the body's
+    /// start. Marks: 0..2 `dma_finish` (start, the DMA wait done, CS high),
+    /// 3..6 `hybrid_cmd` / `hybrid_go` (start, command written, command
+    /// received, DMA on), 7 the sample stored, 8 the body's end, 9..11 in
+    /// `store`, 12 the interval computed, 13 an overrun, 14 the interval
+    /// (a value, `val`).
+    #[cfg(feature = "isr-prof")]
+    pub mod prof {
+        use super::*;
+        pub const M: usize = 15;
+        pub struct Prof {
+            pub t0: u32,
+            /// Marks set in this entry (bit i = cur[i] valid): no clearing
+            /// of `cur` per entry (a memclr call cost ~0.9 us).
+            pub set: u32,
+            pub cur: [u32; M],
+            pub n: [u32; 3],
+            pub lat: [u64; 3],
+            /// Cycles summed (u32: a measurement session of a few seconds,
+            /// every 8th entry counted, stays far below the wrap).
+            pub sum: [[u32; M]; 3],
+            pub max: [[u32; M]; 3],
+            pub hit: [[u32; M]; 3],
+            /// Cycles of 8 accesses each (`calibrate`): TIM7 CNT reads,
+            /// SPI2 STAT reads, GPIOD BOP writes (0: no effect), DMA0
+            /// channel 0 count reads.
+            pub cal: [u32; 4],
+            /// Entries TRACE_FROM .. TRACE_FROM + 16 of the session: kind
+            /// << 28 | latency (counts), t0 (DWT), interval set (counts),
+            /// body cycles to the end.
+            pub tn: u32,
+            /// Entries per kind; the last entry did the statistics (its
+            /// loop delayed this one: not counted).
+            pub kc: [u32; 3],
+            pub prev_stats: bool,
+            pub trace: [[u32; 4]; 16],
+        }
+        pub const TRACE_FROM: u32 = 100_000;
+        #[cfg_attr(target_os = "none", link_section = ".sram_bss")]
+        pub static mut P: Prof = Prof { t0: 0, set: 0, cur: [0; M], n: [0; 3], lat: [0; 3], sum: [[0; M]; 3], max: [[0; M]; 3], hit: [[0; M]; 3], cal: [0; 4], tn: 0, kc: [0; 3], prev_stats: false, trace: [[0; 4]; 16] };
+        #[inline(always)]
+        pub fn mark(i: usize) {
+            unsafe {
+                let p = &mut *core::ptr::addr_of_mut!(P);
+                p.cur[i] = r32(DWT_CYCCNT).wrapping_sub(p.t0);
+                p.set |= 1 << i;
+            }
+        }
+        /// A value instead of a stamp (`val`: counts x 4 = cycles, so the
+        /// table shows it in ns).
+        #[inline(always)]
+        pub fn val(i: usize, v: u32) {
+            unsafe {
+                let p = &mut *core::ptr::addr_of_mut!(P);
+                p.cur[i] = v;
+                p.set |= 1 << i;
+            }
+        }
+        #[inline(always)]
+        pub fn begin(t0: u32) {
+            unsafe {
+                let p = &mut *core::ptr::addr_of_mut!(P);
+                p.t0 = t0;
+                p.set = 0;
+            }
+        }
+        #[inline(always)]
+        pub fn end(kind: usize, lat_cyc: u32) {
+            mark(8);
+            unsafe {
+                let p = &mut *core::ptr::addr_of_mut!(P);
+                // The trace window takes only a snapshot (4 stores); the
+                // statistics only every 16th entry outside it: their loop
+                // costs microseconds and delays the next entry.
+                let k = p.tn.wrapping_sub(TRACE_FROM);
+                let tn = p.tn;
+                p.tn = tn.wrapping_add(1);
+                if k < 16 {
+                    p.trace[k as usize] = [(kind as u32) << 28 | lat_cyc / 4, p.t0, p.cur[14] / 4, p.cur[8]];
+                    p.prev_stats = false;
+                    return;
+                }
+                if HYB[4].load(Relaxed) & 2 == 0 {
+                    return;
+                }
+                let kc = p.kc[kind];
+                p.kc[kind] = kc.wrapping_add(1);
+                if kc & 7 != 0 || p.prev_stats {
+                    p.prev_stats = false;
+                    return;
+                }
+                p.prev_stats = true;
+                p.n[kind] += 1;
+                p.lat[kind] += lat_cyc as u64;
+                for i in 0..M {
+                    let c = p.cur[i];
+                    if p.set & (1 << i) != 0 {
+                        p.hit[kind][i] += 1;
+                        p.sum[kind][i] = p.sum[kind][i].wrapping_add(c);
+                        if c > p.max[kind][i] {
+                            p.max[kind][i] = c;
+                        }
+                    }
+                }
+            }
+        }
+        /// Main loop, session start (the bus is not handed off yet).
+        pub fn calibrate() {
+            #[inline(always)]
+            fn rd8(a: u32) -> u32 {
+                unsafe {
+                    let t = r32(DWT_CYCCNT);
+                    for _ in 0..8 {
+                        core::ptr::read_volatile(a as *const u32);
+                    }
+                    r32(DWT_CYCCNT).wrapping_sub(t)
+                }
+            }
+            let bop = unsafe {
+                let t = r32(DWT_CYCCNT);
+                for _ in 0..8 {
+                    core::ptr::write_volatile(0x4002_0C18 as *mut u32, 0);
+                }
+                r32(DWT_CYCCNT).wrapping_sub(t)
+            };
+            let c = [rd8(0x4000_1424), rd8(0x4000_3C08), bop, rd8(0x4002_6014)];
+            unsafe { (*core::ptr::addr_of_mut!(P)).cal = c };
+        }
+        /// DBG:ISRH beta,c_off,c_late,late_a (counts; 0 = the computed
+        /// one): the next hybrid sessions' geometry (`isr::start`).
+        pub static HYB: [AtomicU32; 5] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
+        /// 5th value, bit 1: the per-kind statistics (their loop takes
+        /// ~3 us and delays the next entry: off for timing-sensitive runs).
+        pub fn set_hyb(v: [u32; 5]) {
+            // Every DBG:ISRH starts the next session from the nominal (no
+            // carried 76.8 kS/s lock).
+            unsafe { *core::ptr::addr_of_mut!(super::REL_HYB) = 0 };
+            for (h, x) in HYB.iter().zip(v) {
+                h.store(x, Relaxed);
+            }
+        }
+        pub fn apply_hyb(pll: &mut Pll) {
+            let v = HYB.each_ref().map(|h| h.load(Relaxed));
+            if v[0] != 0 {
+                pll.beta = v[0];
+            }
+            if v[1] != 0 {
+                pll.c_off = v[1];
+            }
+            if v[2] != 0 {
+                pll.c_late = v[2];
+            }
+            if v[3] != 0 {
+                pll.late_a = v[3];
+            }
+        }
+        pub fn reset() {
+            unsafe {
+                let p = &mut *core::ptr::addr_of_mut!(P);
+                p.n = [0; 3];
+                p.lat = [0; 3];
+                p.sum = [[0; M]; 3];
+                p.max = [[0; M]; 3];
+                p.hit = [[0; M]; 3];
+                p.tn = 0;
+                p.kc = [0; 3];
+                p.prev_stats = false;
+            }
+        }
+    }
+    #[cfg(not(feature = "isr-prof"))]
+    pub mod prof {
+        #[inline(always)]
+        pub fn mark(_: usize) {}
+    }
+
+    /// An entry of a hybrid session (76.8 kS/s, `Dma::hyb`; #331). The bus
+    /// work comes first and the bookkeeping runs while the command byte
+    /// shifts (1.28 us at /8): the last frame ends (`dma_finish_hyb`; a
+    /// probe's result is taken), this entry's frame starts with its command
+    /// byte (`hybrid_cmd`: A's data read, B's / C's INTF read), then the
+    /// Pll's interval (`on_a` / `on_b` / `on_c`, `set_interval`), A's
+    /// stamp and the last data frame's sample into the ring, and only then
+    /// the read-period pulse and the data bytes (`hybrid_go`). A probe's
+    /// result (the last frame a C) goes to the Pll in that window too,
+    /// after `on_a`. On the
+    /// device (GD32F427, APB1 85 ns per access) the old order - bookkeeping,
+    /// finish, the whole frame, then the store - put A's last data bit
+    /// ~9.3 us after its update and a probe's INTF latch ~4 us after its
+    /// entry: B's entry overran the next A, C dropped its probe, and the
+    /// 76.8 kS/s stream never held a lock (#331).
+    #[inline(always)]
+    unsafe fn hyb_entry(lat: u32, t0: u32, ring: &Ring, pll: &mut Pll, p: &mut Producer, d: &mut Dma) {
+        let probe_entry = pll.next_b || pll.next_c;
+        let c = pll.next_c;
+        let (prev, probed) = if d.pending { dma_end_hyb(d, ring) } else { (None, None) };
+        let kick = if probe_entry {
+            // A late B drops its probe; a late C too when its read could
+            // come after the next edge (`Pll::hybrid`, c_late).
+            let ok = lat <= B_LATE && (!c || lat <= pll.c_late);
+            if ok {
+                d.kind = if c { PROBE } else { CLEAR };
+                let tx = core::ptr::addr_of!(TXI) as *const u8;
+                hy::stream::hybrid_cmd(*tx, tx.add(1), core::ptr::addr_of_mut!(RXI) as *mut u8, 1);
+            }
+            ok
+        } else if !pll.take() {
+            false
+        } else if lat > pll.late_max() {
+            inc(&ring.late);
+            false
+        } else {
+            d.kind = DATA;
+            d.buf ^= 1;
+            let tx = core::ptr::addr_of!(TXB) as *const u8;
+            hy::stream::hybrid_cmd(*tx, tx.add(1), core::ptr::addr_of_mut!(RXB[d.buf as usize]) as *mut u8, 3);
+            true
+        };
+        let iv = if c {
+            pll.on_c()
+        } else if probe_entry {
+            pll.on_b(kick)
+        } else {
+            pll.on_a().0
+        };
+        // After `on_a`, as in the CPU / DMA paths: the period counts with
+        // the lock state the data read was decided by (`take` above; a
+        // result that locks the Pll now must not count this period, which
+        // has no sample), and the result's phase step lands in the next
+        // interval.
+        if let Some(edge_after_b) = probed {
+            pll.result(edge_after_b);
+            inc(&ring.probes);
+        }
+        prof::mark(12);
+        #[cfg(feature = "isr-prof")]
+        prof::val(14, iv * 4);
+        let over = hy::stream::set_interval(iv, lat);
+        if over != 0 {
+            pll.overshoot(over);
+            inc(&SLIPS);
+        }
+        if !probe_entry {
+            p.tick_at(t0);
+            d.ts = p.now_us as u32;
+        }
+        // C stores the last sample inside the command byte's time. B holds
+        // it for the next A: B's entry ends just before that A's update
+        // (device: ~0.25 us to spare with the store in B; the next A is
+        // late otherwise, an overrun). A starts its data first and stores
+        // after: its last data bit (`HYB_FRAME`) comes ~0.6 us earlier, and
+        // C after it.
+        if c {
+            if let Some((buf, ts)) = prev {
+                dma_store(p, ring, true, buf, ts);
+            }
+        } else if let (true, Some((buf, ts))) = (probe_entry, prev) {
+            d.held = true;
+            d.held_buf = buf;
+            d.held_ts = ts;
+        }
+        if kick {
+            if hy::stream::hybrid_go() {
+                d.pending = true;
+            } else {
+                inc(&ring.timeouts);
+            }
+        }
+        if !probe_entry {
+            if d.held {
+                d.held = false;
+                dma_store(p, ring, true, d.held_buf, d.held_ts);
+            }
+            if let Some((buf, ts)) = prev {
+                dma_store(p, ring, true, buf, ts);
+            }
+        }
+    }
+
+    /// `dma_end` for a hybrid session's frame (`dma_finish_hyb`): a DATA
+    /// frame's (RXB half, stamp), or a PROBE's result (AD2F: a hybrid frame
+    /// reads INTF itself in byte 0), which the caller passes to
+    /// `Pll::result` after its command byte went out.
+    #[inline(always)]
+    unsafe fn dma_end_hyb(d: &mut Dma, ring: &Ring) -> (Option<(u8, u32)>, Option<bool>) {
+        d.pending = false;
+        if !hy::stream::dma_finish_hyb() {
+            inc(&ring.timeouts);
+            return (None, None);
+        }
+        match d.kind {
+            DATA => (Some((d.buf, d.ts)), None),
+            PROBE => (None, Some((*core::ptr::addr_of!(RXI))[0] & hy::INTF_AD2 != 0)),
+            _ => (None, None),
         }
     }
 
     /// A sample into the ring (sign-copy check) and the wave trigger.
     #[inline(always)]
     unsafe fn store(p: &mut Producer, ring: &Ring, ts: u32, v: i32) {
+        prof::mark(9);
         if hy::ad2_sign_ok(v) {
             let idx = ring.head.load(Relaxed);
-            if p.push(ring, ts, v) {
+            let ok = p.push(ring, ts, v);
+            prof::mark(10);
+            if ok {
                 trig(ring, idx, v);
             }
+            prof::mark(11);
         } else {
             inc(&ring.bad);
         }
@@ -1897,6 +2233,7 @@ pub mod isr {
         let rx = &*core::ptr::addr_of!(RXB[buf as usize]);
         let v = if hyb { hy::s24(&rx[..3]) } else { decode_shift(rx) };
         store(p, ring, ts, v);
+        prof::mark(7);
     }
 }
 
