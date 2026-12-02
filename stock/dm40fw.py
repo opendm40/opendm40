@@ -6,6 +6,10 @@
   dm40fw.py encode <in.dec.bin> <fw.bin>
   dm40fw.py unpack <fw.bin> <body.bin>        prints header words
   dm40fw.py pack   <body.bin> <fw.bin> [--pad] [--like <orig_fw.bin>]
+  dm40fw.py flashimg <MCUFLASH.BIN> <fw.bin> <out.bin>
+                                              1 MiB SWD image: the flash as
+                                              the FS-loader leaves it after
+                                              installing <fw.bin>
 
 The file is obfuscated in 128-byte blocks from file offset 0 (header
 included). The vendor FS-loader mis-decodes a SHORT final block (0x1F < len
@@ -240,6 +244,49 @@ def cmd_pack(a):
               file=sys.stderr)
 
 
+FLASH_BASE = 0x08000000
+FLASH_SIZE = 1 << 20
+# The FS-loader's write window for an update (docs/native-boot.md).
+APP_END = 0x080A0000
+
+
+def flash_image(flash, fw):
+    """The 1 MiB flash `flash` (a raw dump from 0x08000000, e.g. the USB
+    disk's DEBUG/MCUFLASH.BIN) with update file `fw` installed as the vendor
+    FS-loader does it: 0x08004000..0x0809FFFF erased, the body from
+    0x08004000, the file's decoded 12-byte header at the marker (0x08008000).
+    Everything else (ROM bootloader, FS-loader, its UID-bound data,
+    calibration) stays as in `flash`. For writing the whole flash over SWD."""
+    if len(flash) != FLASH_SIZE:
+        raise ValueError('flash dump is %d bytes, not %d (1 MiB from 0x%08x)' % (len(flash), FLASH_SIZE, FLASH_BASE))
+    dec = decode(fw)
+    w0, length, w2, body = split(dec)
+    a = LOAD_ADDR - FLASH_BASE
+    if a + len(body) > APP_END - FLASH_BASE:
+        raise ValueError('body of 0x%x bytes passes 0x%08x (the FS-loader)' % (len(body), APP_END))
+    hole = body[MARKER_OFFSET:MARKER_OFFSET + MARKER_LEN]
+    if hole != b'\xff' * MARKER_LEN:
+        raise ValueError('body bytes at the marker (0x%08x) are not 0xFF: %s' % (LOAD_ADDR + MARKER_OFFSET, hole.hex()))
+    img = bytearray(flash)
+    img[a:APP_END - FLASH_BASE] = b'\xff' * (APP_END - LOAD_ADDR)
+    img[a:a + len(body)] = body
+    img[a + MARKER_OFFSET:a + MARKER_OFFSET + MARKER_LEN] = dec[:HEADER_SIZE]
+    return bytes(img)
+
+
+def cmd_flashimg(a):
+    data = open(a.fw, 'rb').read()
+    _warn_tail(data)
+    try:
+        img = flash_image(open(a.flash, 'rb').read(), data)
+    except ValueError as e:
+        sys.exit('dm40fw.py flashimg: %s' % e)
+    open(a.out, 'wb').write(img)
+    w0, length, w2 = struct.unpack_from('<3I', img, LOAD_ADDR - FLASH_BASE + MARKER_OFFSET)
+    print('%s: 0x%08x..0x%08x, app 0x%08x..0x%08x, marker %08x %08x %08x' % (
+        a.out, FLASH_BASE, FLASH_BASE + FLASH_SIZE, LOAD_ADDR, LOAD_ADDR + length, w0, length, w2))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -253,6 +300,11 @@ def main():
                    help='pad the body with 0xFF so the file is whole 128-byte blocks '
                         '(required for new images: opendm40 build.sh, patcher)')
     s.set_defaults(f=cmd_pack)
+    s = sub.add_parser('flashimg', help='1 MiB SWD image: a flash dump with an update file installed')
+    s.add_argument('flash', help='raw 1 MiB flash dump (DEBUG/MCUFLASH.BIN)')
+    s.add_argument('fw', help='update file (dm40_*.bin)')
+    s.add_argument('out')
+    s.set_defaults(f=cmd_flashimg)
     a = p.parse_args()
     a.f(a)
 

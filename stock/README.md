@@ -22,6 +22,7 @@ python3 dm40fw.py encode dm40_v_2_6.dec.bin dm40_v_2_6.bin
 python3 dm40fw.py unpack dm40_v_2_6.bin body.bin             # image loaded at 0x08004000
 python3 dm40fw.py pack   body.bin out.bin           # as is (vendor round trip)
 python3 dm40fw.py pack   --pad body.bin out.bin     # new images: whole 128-byte blocks
+python3 dm40fw.py flashimg MCUFLASH.BIN fw.bin swd.bin  # 1 MiB SWD image (below)
 ```
 
 `unpack` + `pack` reproduce all official files from V1.6 to V2.6 byte for byte.
@@ -43,6 +44,20 @@ CRC-16 of words 1 and 2 with its complement in the high half, word 2 is
 `0x00010000` | CRC-16 of the body with its 12 bytes at offset `0x4000` (the
 bootloader's marker at flash `0x08008000`) left out. The bootloader checks
 both. `--like` is no longer needed. Details: `stock/re/README.md` (in the private analysis repo).
+
+### flashimg: the whole flash for SWD
+
+```
+python3 dm40fw.py flashimg MCUFLASH.BIN dm40_opendm40_v0.5.0.bin swd.bin
+```
+
+A raw 1 MiB flash dump (the opendm40 USB disk's `DEBUG/MCUFLASH.BIN`) with
+an update file installed as the vendor FS-loader does it:
+`0x08004000..0x0809FFFF` erased, the body from `0x08004000`, the file's
+decoded 12-byte header at the marker `0x08008000`. Bootloader, FS-loader and
+calibration stay as in the dump. Refused: a dump that is not 1 MiB, a body
+reaching `0x080A0000`, a body whose marker bytes are not `0xFF`. Writing
+the result at `0x08000000` over SWD: [hw/README.md, SWD](../hw/README.md#swd).
 
 ## Patches (`patch/`)
 

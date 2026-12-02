@@ -36,7 +36,8 @@
 #      region files equal their sources, BACKUP.TXT sizes and CRC-32s match
 #      zlib, read-only attributes; write_block refused; DEBUG/MCUFLASH.BIN
 #      == the 1 MiB flash image, its sectors from 0x08080000 refused while a
-#      stream runs;
+#      stream runs; dm40fw.py flashimg on it (native, stock) == the flash
+#      with that update installed;
 #   11. INFO/FIRMWARE.BIN byte-identical to the installed update file (native
 #      build, stock dm40_v_2_6.bin, an unpadded 480010-byte body with a
 #      stored-as-is tail, a pack --pad image), dm40fw.py info + body CRC ok; no
@@ -537,6 +538,16 @@ vdisk $W/f1m_native $VD
 vdok $VD $W/f1m_native
 vdslow $VD
 mcopy -n -i $VD ::INFO/FIRMWARE.BIN $W/fw.bin && fwok $W/fw.bin $NATIVE
+# dm40fw.py flashimg (the SWD image, hw/README.md): DEBUG/MCUFLASH.BIN with
+# an update file installed == the flash the FS-loader leaves (mkflash1m +
+# the marker); a dump that is not 1 MiB is refused.
+mcopy -n -i $VD ::DEBUG/MCUFLASH.BIN $W/mcu.bin
+for k in native stock; do
+    f=$NATIVE; [ $k = stock ] && f=$STOCK
+    python3 -I $FW flashimg $W/mcu.bin $f $W/swd_$k.bin >/dev/null && cmp $W/swd_$k.bin $W/f1m_$k || { echo "FAIL: flashimg $k"; exit 1; }
+done
+python3 -I $FW flashimg $W/fw.bin $NATIVE $W/swd_bad.bin 2>/dev/null && { echo "FAIL: flashimg took a short dump"; exit 1; }
+echo "ok: dm40fw.py flashimg: MCUFLASH.BIN + native / stock update file == the installed flash; a short dump refused"
 mtype -i $VD ::INFO/BACKUP.TXT
 [ $(grep -c " BIN\| TXT" $W/vdir) = 9 ] && echo "ok: INFO/: 9 files" || { echo "FAIL at line $LINENO"; exit 1; }
 vdisk $W/f1m_stock $VD
