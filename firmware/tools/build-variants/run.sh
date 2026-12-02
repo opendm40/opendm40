@@ -6,6 +6,8 @@
 #                     SPI disk as the USB LUN, no generated volume)
 #   fatren-dry-run, keep-screen
 #   memprobe          DBG:PEEK? / POKE / MTEST? ... (src/memprobe.rs)
+#   isr-prof          DBG:ISRP? / ISRH: the AD2 stream ISR's phase stamps
+#                     (logger.rs `isr::prof`)
 # Each one is a full build.sh run (link asserts: TCM stack, SRAM, regions
 # A2 / B / C; stackdepth.py --check 20480; pack + whole 128-byte blocks) into
 # its own DM40_TDIR / DM40_OUT under target/variants/, so firmware/target/native
@@ -32,5 +34,6 @@ run spi-disk --no-default-features --features ad2-isr
 run fatren-dry-run --features fatren-dry-run
 run keep-screen --features keep-screen
 run memprobe --features memprobe
+run isr-prof --features isr-prof
 [ -f opendm40.bin ] && echo "opendm40.bin untouched: $(stat -c %y opendm40.bin)"
 if [ $fail = 0 ]; then echo PASS; else echo FAIL; exit 1; fi

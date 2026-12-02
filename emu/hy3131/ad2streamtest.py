@@ -60,7 +60,41 @@ ap.add_argument('--mips', type=int, default=200, help='CPU PerformanceInMips (20
                 'device\'s speed, peripherals/CpuCost.cs)')
 ap.add_argument('--isr-stall-ns', type=int, default=0, help='a stall per stream ISR entry, ns (peripherals/CpuCost.cs IsrStallNs; '
                 'with --mips 110, 700 gives the device\'s cpu_permille ~520 at 76800)')
+ap.add_argument('--prof', action='store_true', help='print DBG:ISRP? (a --features isr-prof build) after each session: '
+                'the hybrid ISR\'s timeline (and its phase times per entry kind after DBG:ISRH 0,0,0,0,2)')
 A = ap.parse_args()
+
+
+PROF_MARKS = ['fin start', 'fin wait done', 'fin CS high', 'cmd start', 'cmd written', 'cmd received',
+              'data / probe on', 'stored', 'end', 'store begin', 'pushed', 'trig done', 'interval set', 'OVERRUN',
+              'interval (iv)']
+
+
+def prof_table(q):
+    """DBG:ISRP? pages (main.rs Dbg::IsrProf): the bus access calibration, the
+    16-entry timeline (us; ev = the timer update, start = the body), and the
+    per-kind marks (us from the body's start; only with DBG:ISRH ...,2)."""
+    out = ['  8 accesses, cycles: TIM7 CNT rd %s, SPI2 STAT rd %s, GPIO BOP wr %s, DMA cnt rd %s'
+           % tuple(q('DBG:ISRP? 3').split(','))]
+    tr = []
+    for pg in range(4, 8):
+        tr += [int(x) for x in q('DBG:ISRP? %d' % pg).split(',')]
+    base = None
+    for j in range(0, len(tr), 4):
+        kl, t0, iv, body = tr[j:j + 4]
+        lat = (kl & 0xFFFFFFF) * 0.02
+        base = t0 if base is None else base
+        t = ((t0 - base) & 0xFFFFFFFF) / 200.0
+        out.append('    %s ev %8.2f  start %8.2f  lat %5.2f  iv %5.2f  body %5.2f  end %8.2f'
+                   % ('ABC'[kl >> 28], t - lat, t, lat, iv * 0.02, body / 200.0, t + body / 200.0))
+    for k in range(3):
+        v = [int(x) for x in q('DBG:ISRP? %d' % k).split(',')]
+        out.append('  %s: n %d, latency %.2f us' % ('ABC'[k], v[0], v[1] / 1000))
+        for i, name in enumerate(PROF_MARKS):
+            h, mean, mx = v[2 + 3 * i:5 + 3 * i]
+            if h:
+                out.append('     %-15s mean %5.2f  max %5.2f us  (%d)' % (name, mean / 1000, mx / 1000, h))
+    return '\n'.join(out)
 OUT = os.path.join(EMU, 'out')
 os.makedirs(OUT, exist_ok=True)
 TAG = 'ad2stream-%d-%d' % (A.port, os.getpid())
@@ -191,6 +225,8 @@ try:
         cnt = ints(q('LOG:COUNt?'))
         gaps = ints(q('LOG:GAPs?'))
         isr = ints(q('DBG:ISR?'))
+        if A.prof:
+            print(prof_table(q))
         err = q('SYST:ERR?')
         print('  records %d, LOG:COUNt? %s, LOG:GAPs? %s, DBG:ISR? %s, *IDN? max %.3f s'
               % (recs, cnt, gaps, isr, max(idn or [0])))

@@ -1094,6 +1094,55 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
                     // DBG:HYSPI needs --features dbg-hyspi (scpi.rs refuses it).
                     #[cfg(not(feature = "dbg-hyspi"))]
                     scpi::Dbg::HySpi(..) | scpi::Dbg::HySpiWr(..) => false,
+                    #[cfg(feature = "isr-prof")]
+                    scpi::Dbg::IsrHyb(v) => {
+                        logger::isr::prof::set_hyb(v);
+                        false
+                    }
+                    #[cfg(feature = "isr-prof")]
+                    scpi::Dbg::IsrProf(page) => {
+                        // Page 0..2: kind A / B / C: n, mean latency ns, then
+                        // per mark hits, mean ns, max ns; 3: the bus access
+                        // calibration; 4..7: trace entries 4 x page..
+                        // (logger::isr::prof).
+                        let p = unsafe { &*core::ptr::addr_of!(logger::isr::prof::P) };
+                        let ns = |c: u64| (c * 1_000_000_000 / clock::HCLK_HZ as u64) as u32;
+                        scpi.len = 0;
+                        let mut first = true;
+                        let mut put = |scpi: &mut scpi::Scpi, v: u32| {
+                            if !first {
+                                scpi.put_bytes(b",");
+                            }
+                            first = false;
+                            put_u32(scpi, v);
+                        };
+                        match page {
+                            0..=2 => {
+                                let k = page as usize;
+                                let n = p.n[k].max(1) as u64;
+                                put(&mut scpi, p.n[k]);
+                                put(&mut scpi, ns(p.lat[k] / n));
+                                for i in 0..logger::isr::prof::M {
+                                    let h = p.hit[k][i].max(1) as u64;
+                                    put(&mut scpi, p.hit[k][i]);
+                                    put(&mut scpi, ns(p.sum[k][i] as u64 / h));
+                                    put(&mut scpi, ns(p.max[k][i] as u64));
+                                }
+                            }
+                            3 => {
+                                for c in p.cal {
+                                    put(&mut scpi, c);
+                                }
+                            }
+                            _ => {
+                                let b = 4 * (page as usize - 4).min(3);
+                                for t in p.trace[b..b + 4].iter().flatten() {
+                                    put(&mut scpi, *t);
+                                }
+                            }
+                        }
+                        true
+                    }
                     scpi::Dbg::Isr => {
                         let i = logger.isr_stats();
                         let cyc_ns = |c: u32| (c as u64 * 1_000_000_000 / clock::HCLK_HZ as u64) as u32;
