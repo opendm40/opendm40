@@ -462,7 +462,7 @@ fn read_fb(io: &mut Io, ch: &mut Chain, fb: u32) -> bool {
 // ------------------------------------------------------------------ BMP
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Fmt {
+pub(crate) enum Fmt {
     Rgb565,
     Rgb555,
     Rgb24,
@@ -472,20 +472,23 @@ enum Fmt {
     Rle4,
 }
 
+/// Also the boot splash's background (native.rs splash, SPLASH.BMP).
 #[derive(Clone, Copy)]
-struct Bmp {
-    fmt: Fmt,
-    w: u32,
-    h: u32,
+pub(crate) struct Bmp {
+    pub fmt: Fmt,
+    pub w: u32,
+    pub h: u32,
     /// Bottom-up rows (positive height).
-    up: bool,
-    off: u32,
+    pub up: bool,
+    pub off: u32,
     /// Bytes per stored row (padded to 4).
-    row: u32,
+    pub row: u32,
     pal: [Color; 16],
 }
 
 const BMP0: Bmp = Bmp { fmt: Fmt::Rgb565, w: 0, h: 0, up: true, off: 0, row: 0, pal: [0; 16] };
+/// All zero bytes: an initializer for NOLOAD RAM (splash.rs `.sram_bss`).
+pub(crate) const BMP_ZERO: Bmp = Bmp { up: false, ..BMP0 };
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     ((r as u16 & 0xF8) << 8) | ((g as u16 & 0xFC) << 3) | (b as u16 >> 3)
@@ -494,7 +497,7 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color {
 impl Bmp {
     /// Header (first block `b`, file `size` bytes). Err((bpp, compression))
     /// for an unsupported or damaged file.
-    fn parse(b: &[u8], size: u32) -> Result<Bmp, (u16, u16)> {
+    pub fn parse(b: &[u8], size: u32) -> Result<Bmp, (u16, u16)> {
         let bad = Err((0, 0));
         if size < 54 || b.len() < 66 || &b[..2] != b"BM" {
             return bad;
@@ -540,7 +543,7 @@ impl Bmp {
     }
 
     /// Bytes of a pixel and its first byte in the stored row.
-    fn pix(&self, x: u32) -> (u32, u32) {
+    pub fn pix(&self, x: u32) -> (u32, u32) {
         match self.fmt {
             Fmt::Pal1 => (x / 8, 1),
             Fmt::Pal4 | Fmt::Rle4 => (x / 2, 1),
@@ -550,7 +553,7 @@ impl Bmp {
         }
     }
 
-    fn color(&self, p: &[u8], x: u32) -> Color {
+    pub fn color(&self, p: &[u8], x: u32) -> Color {
         match self.fmt {
             Fmt::Rgb565 => p[0] as u16 | (p[1] as u16) << 8,
             Fmt::Rgb555 => {

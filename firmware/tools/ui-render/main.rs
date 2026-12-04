@@ -1368,6 +1368,15 @@ fn main() {
             _ => {}
         }
     }
+    // Over a SPLASH.BMP (here splash.rs's host test picture), the note too.
+    host::reset(0);
+    splash::draw_image();
+    for _ in 0..3 {
+        splash::step();
+    }
+    splash::note();
+    ck.check("splash/image", &[("screen", Bx::new(0, 0, 480, 320))]);
+    save(&out, "splash-image");
 
     // 0. Stock-replica scope page: every reference scene (text collisions),
     // and every scene drawn as an update over every other one equals its

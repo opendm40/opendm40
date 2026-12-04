@@ -785,7 +785,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
                     scpi::Dbg::Upload(op, a, b) => {
                         scpi.len = 0;
                         let r = match op {
-                            0 => upload::begin(a, b, now).map(|_| None),
+                            0 | 4 => upload::begin(a, b, now, op == 4).map(|_| None),
                             1 => upload::end().map(|(size, crc)| Some(([size, crc, 0], 2))),
                             2 => {
                                 upload::abort();

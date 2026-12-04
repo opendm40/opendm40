@@ -1439,11 +1439,12 @@ fn fatdir_cmd(a: &[String], img: &mut Img) {
 /// `main <img> upload <file> [crc <hex>] [order [keep]] [chunk <n>] [cut <k>]`:
 /// upload.rs as main.rs drives it (BEGIN, DATA messages of `chunk` bytes,
 /// END?); crc = announce this CRC instead of the file's; order = send the
-/// second chunk twice; cut = power cut before the k-th changing write.
+/// second chunk twice; cut = power cut before the k-th changing write;
+/// splash = DBG:UPLoad:SPLash.
 fn upload_cmd(a: &[String], img: &mut Img) {
-    let f = fs::read(&a[3]).unwrap();
+    let f = if a[3] == "-" { vec![] } else { fs::read(&a[3]).unwrap() };
     let mut crc = calbackup::crc32(&f);
-    let (mut order, mut chunk, mut keep) = (false, 240usize, false);
+    let (mut order, mut chunk, mut keep, mut splash) = (false, 240usize, false, false);
     let mut k = 4;
     while k < a.len() {
         match a[k].as_str() {
@@ -1469,11 +1470,20 @@ fn upload_cmd(a: &[String], img: &mut Img) {
                 img.cut = Some(a[k + 1].parse().unwrap());
                 k += 2;
             }
+            // splash: DBG:UPLoad:SPLash (SPLASH.BMP); with the file "-":
+            // size 0, only the delete.
+            "splash" => {
+                splash = true;
+                k += 1;
+            }
             x => panic!("{x}"),
         }
     }
     let r = (|| -> Result<(u32, u32), &'static str> {
-        upload::begin_on(img, f.len() as u32, crc, 0)?;
+        upload::begin_on(img, f.len() as u32, crc, 0, splash)?;
+        if f.is_empty() {
+            return Ok((0, 0));
+        }
         let mut off = 0usize;
         let mut i = 0;
         while off < f.len() {
