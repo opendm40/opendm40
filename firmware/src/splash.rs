@@ -12,7 +12,7 @@
 //! scaled) is drawn under the splash, darkened behind the text and the bar
 //! (`BOX`, and `NOTE_BOX` when the note comes), the text blended over it
 //! (stockfont::Over). No file, a damaged one or another size: the plain
-//! splash. Read row by row straight from the disk (~0.2 s for 16 bpp); the
+//! splash. Read row by row straight from the disk (~0.4 s for 16 bpp: device, 2026-12-04); the
 //! note reads its rows again.
 
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};

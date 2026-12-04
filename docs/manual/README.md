@@ -2416,7 +2416,7 @@ python3 firmware/tools/dm40dbg.py splash photo.jpg
 Any picture format works (JPEG, PNG, WebP, ...; Python with Pillow). The
 tool scales the picture to fill 480 × 320 and cuts off what is left over
 at the edges. The picture shows from the next start; a start takes about
-0.2 s longer.
+0.4 s longer.
 
 - `python3 firmware/tools/dm40dbg.py splash --remove` deletes it: the plain
   start-up screen again.
