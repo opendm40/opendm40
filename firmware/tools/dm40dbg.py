@@ -517,8 +517,9 @@ def splash_bmp(path):
             + struct.pack('<III', 0xF800, 0x07E0, 0x001F) + data)
 
 
-def cmd_splash(ln, path):
-    """DBG:UPLOAD:SPLASH: `path` (an image) as SPLASH.BMP, None = delete it."""
+def cmd_splash(ln, path, data):
+    """DBG:UPLOAD:SPLASH: `data` (splash_bmp of `path`) as SPLASH.BMP,
+    path None = delete it."""
     if path is None:
         ln.write('DBG:UPLOAD:SPLASH 0,0')
         e = syst_err(ln)
@@ -526,7 +527,7 @@ def cmd_splash(ln, path):
             sys.exit('DBG:UPLOAD:SPLASH failed: the meter reports SCPI error %s' % e)
         print('SPLASH.BMP deleted: the next start shows the plain splash')
         return 0
-    return cmd_upload(ln, path, data=splash_bmp(path), begin='SPLASH', name='SPLASH.BMP')
+    return cmd_upload(ln, path, data=data, begin='SPLASH', name='SPLASH.BMP')
 
 
 def cmd_upload(ln, path, quiet=False, data=None, begin='BEGIN', name='DM40FW.BIN'):
@@ -701,10 +702,17 @@ def main():
 
     if a.cmd == 'image':
         sys.exit(0 if print_image(a.file) else 1)
+    splash_data = None
+    if a.cmd == 'splash' and a.image is not None:
+        # The picture first: a missing / unreadable file fails before the meter is asked.
+        try:
+            splash_data = splash_bmp(a.image)
+        except (OSError, ValueError) as e:
+            sys.exit('%s: %s' % (a.image, e))
     if a.cmd == 'splash' and a.save:
-        if a.image is None:
+        if splash_data is None:
             sys.exit('--save needs an image')
-        open(a.save, 'wb').write(splash_bmp(a.image))
+        open(a.save, 'wb').write(splash_data)
         print('saved %s (480 x 320, 16 bpp)' % a.save)
         sys.exit(0)
     if a.cmd == 'upload' and image_info(a.file)['problems']:
@@ -772,7 +780,7 @@ def main():
     elif a.cmd == 'upload':
         sys.exit(cmd_upload(ln, a.file))
     elif a.cmd == 'splash':
-        sys.exit(cmd_splash(ln, None if a.remove else a.image))
+        sys.exit(cmd_splash(ln, None if a.remove else a.image, splash_data))
     elif a.cmd == 'update':
         sys.exit(cmd_update(ln, a.wait, a.expect))
     elif a.cmd == 'release':
