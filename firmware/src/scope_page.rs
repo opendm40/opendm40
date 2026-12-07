@@ -585,6 +585,7 @@ impl App {
             record,
             // Combined view: the strip's GEN badge shows it instead.
             gen_hz: if self.gen.s.on && self.view == View::Scope { self.gen.actual_hz() } else { 0.0 },
+            band: self.scope.wave_band().unwrap_or((0, false)),
             ch1_open: matches!(sp.popup, su::Popup::Ch1(_)),
             // The record shown (in the Wave view the DMM channel's; the CH1
             // block is off there, `su::block_look`).
