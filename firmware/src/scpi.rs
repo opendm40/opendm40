@@ -754,6 +754,10 @@ pub enum Dbg {
     HySpiWr(u8, u8),
     /// DBG:ISR? (logger.rs `isr`).
     Isr,
+    #[cfg(feature = "isr-prof")]
+    IsrProf(u8),
+    #[cfg(feature = "isr-prof")]
+    IsrHyb([u32; 5]),
     /// DBG:FAST?: FR-05 FAST's offset refreshes used, rejected, the VOS
     /// (AD1 codes) of the current path and the AD1 conversion period in ms
     /// (dmm.rs `fast_info`).
@@ -2616,6 +2620,10 @@ impl Scpi {
                         b"PROF" => Dbg::Prof(parts.get(2) == Some(&&b"RESET"[..])),
                         b"FLASH" => Dbg::Flash,
                         b"ISR" => Dbg::Isr,
+                        #[cfg(feature = "isr-prof")]
+                        b"ISRP" if query => Dbg::IsrProf(nums::<1>(a)[0] as u8),
+                        #[cfg(feature = "isr-prof")]
+                        b"ISRH" if !query => Dbg::IsrHyb(nums::<5>(a)),
                         b"FAST" if query => Dbg::Fast,
                         b"CAP" if parts.get(2).is_some_and(|p| kw(p, "DISMS")) => {
                             Dbg::CapDisMs(if query { None } else { Some(nums::<1>(a)[0]) })

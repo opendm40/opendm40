@@ -286,12 +286,18 @@ impl Gen {
             w32(TIM6 + 0x04, 0x20);
             w32(TIM6 + 0x14, 1);
 
-            // DMA0 stream 5, request 7: M->P, 16 bit, MINC, circular, high prio.
+            // DMA0 stream 5, request 7: M->P, 16 bit, MINC, circular, very
+            // high priority. At 10 MS/s (every multiple of 5 kHz) the DAC
+            // needs a sample every 100 ns; at high priority the 76.8 kS/s
+            // AD2 stream's SPI2 frames on DMA0 streams 0 / 7 (also high)
+            // won the arbitration often enough for a DAC DMA underrun
+            // (DAC_SR DMAUDR1), and the output froze at its last level
+            // (Wave view at 1 ms/div, the AD2 logger).
             w32(DMA_HIFCR, 0x3D << 6);
             w32(S5 + 0x08, DAC_DHR12R1);
             w32(S5 + 0x0C, core::ptr::addr_of!(WAVE) as u32);
             w32(S5 + 0x04, n as u32);
-            w32(S5, (7 << 25) | (2 << 16) | (1 << 13) | (1 << 11) | (1 << 10) | (1 << 8) | (1 << 6) | 1);
+            w32(S5, (7 << 25) | (3 << 16) | (1 << 13) | (1 << 11) | (1 << 10) | (1 << 8) | (1 << 6) | 1);
 
             // DAC ch1: trigger TIM6 (TSEL 000), DMA, buffer off except square.
             let boff = if s.wave == Wave::Square { 0 } else { 1 << 1 };

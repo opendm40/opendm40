@@ -91,6 +91,12 @@ const MAX_PPM: u64 = 5000;
 /// own (the device's 20a91d0 numbers, see MAX_PPM).
 const CARRY_PPM: i64 = 1000;
 const CARRY_Q24: i32 = ((CARRY_PPM << 24) / 1_000_000) as i32;
+/// The same rung's own lock (the 76.8 kS/s hybrid rung) is carried only
+/// within half the clamp: a session that ran onto the MAX_PPM clamp reports
+/// `locked` with the word on the clamp, and carrying that started every
+/// later session there (device, #331: each one railed again).
+const CARRY_SAME_PPM: i64 = MAX_PPM as i64 / 2;
+const CARRY_SAME_Q24: i32 = ((CARRY_SAME_PPM << 24) / 1_000_000) as i32;
 
 #[derive(Clone, Copy)]
 pub struct Pll {
@@ -235,11 +241,11 @@ impl Pll {
     }
 
     /// The lock to carry into the next session (`new`'s `rel_q24`), if
-    /// locked: any for the same rung (`same_rung`), else only within
-    /// CARRY_PPM of the nominal (a crystal-sized offset).
+    /// locked: within CARRY_SAME_PPM for the same rung (`same_rung`), else
+    /// only within CARRY_PPM of the nominal (a crystal-sized offset).
     pub fn carry(&self, same_rung: bool) -> Option<i32> {
         let r = self.rel_q24();
-        (self.locked && (same_rung || r.abs() <= CARRY_Q24)).then_some(r)
+        (self.locked && r.abs() <= if same_rung { CARRY_SAME_Q24 } else { CARRY_Q24 }).then_some(r)
     }
 
     /// The averaged period, Q16.
@@ -386,7 +392,7 @@ impl Pll {
         self.late_a
     }
 
-    /// The geometry of the hybrid frames (hy3131 `stream::hybrid_kick`, 76.8
+    /// The geometry of the hybrid frames (hy3131 `stream::hybrid_cmd`, 76.8
     /// kS/s, feasibility 11.12), after `new` with `frame` = the A entry to
     /// the data frame's last bit and `c_off` = `frame` (C right after it).
     /// The probe frames (B, C) are 2-byte DMA frames whose INTF byte the
@@ -579,7 +585,7 @@ mod tests {
         }
     }
 
-    /// The hybrid frames' timing (hy3131 `stream::hybrid_kick`, logger.rs
+    /// The hybrid frames' timing (hy3131 `stream::hybrid_cmd`, logger.rs
     /// `isr` HYB_*): A's command byte starts `pa` after its entry (+
     /// latency), or after the last probe frame's last bit, and its data's
     /// last bit comes `fa` later; a probe entry's CS goes low `pb` after it
@@ -594,10 +600,25 @@ mod tests {
         r
     }
 
+    /// `run_hyb` where a frame that waits for the bus starts `gap_a` (A's
+    /// command byte) / `gap_p` (a probe's CS) after the last frame's last
+    /// bit instead of 10 counts: the next entry's `dma_finish_hyb` and the
+    /// arming of the channels (logger.rs `hyb_entry`, device 2026-12-02).
+    #[allow(clippy::too_many_arguments)]
+    fn run_hyb_gap(rate_mhz: u32, ppm: f64, periods: u32, pa: f64, fa: f64, pb: f64, gap_a: f64, gap_p: f64, lat: &dyn Fn(u64) -> f64) -> (u32, u32, u32, u32, Pll) {
+        let (r, _) = run_hyb_full(rate_mhz, ppm, periods, pa, fa, pb, gap_a, gap_p, lat, 0);
+        r
+    }
+
     /// `run_hyb` from a preset `rel` (the carried word, `Pll::new`); also
     /// returns the bad samples after the first quarter (the steady state).
     #[allow(clippy::too_many_arguments)]
     fn run_hyb_rel(rate_mhz: u32, ppm: f64, periods: u32, pa: f64, fa: f64, pb: f64, lat: &dyn Fn(u64) -> f64, rel: i32) -> ((u32, u32, u32, u32, Pll), u32) {
+        run_hyb_full(rate_mhz, ppm, periods, pa, fa, pb, 10.0, 10.0, lat, rel)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_hyb_full(rate_mhz: u32, ppm: f64, periods: u32, pa: f64, fa: f64, pb: f64, gap_a: f64, gap_p: f64, lat: &dyn Fn(u64) -> f64, rel: i32) -> ((u32, u32, u32, u32, Pll), u32) {
         let mut pll = Pll::new(rate_mhz, rel, 370);
         pll.late_read = true;
         pll.c_off = 370;
@@ -624,7 +645,7 @@ mod tests {
                 let ok = l <= 100.0 && (!c || l <= pll.c_late as f64);
                 let iv = if c { pll.on_c() } else { pll.on_b(ok) };
                 if ok {
-                    let cs = (t + l + pb).max(bus_free + 10.0);
+                    let cs = (t + l + pb).max(bus_free + gap_p);
                     let latch = cs + 72.0;
                     bus_free = latch + 56.0;
                     if c {
@@ -644,7 +665,7 @@ mod tests {
                         last_k = last_k.map(|k| k + 1);
                         skipped += 1;
                     } else {
-                        let start = (t + l + pa).max(bus_free + 10.0);
+                        let start = (t + l + pa).max(bus_free + gap_a);
                         let end = start + fa;
                         bus_free = end;
                         let k = edge_index(start);
@@ -682,6 +703,19 @@ mod tests {
                 let got = (pll.rate_mhz() as f64 / 76_800_000.0 - 1.0) * 1e6;
                 assert!((got - ppm).abs() < 10.0, "pa {pa} ppm {ppm}: {got:.1}");
             }
+        }
+        // The device after #331 (logger.rs `hyb_entry`, measured 2026-12-02
+        // on a GD32F427 whose /8 mode-0 DO comes a bit late, so the probes
+        // are hybrid frames too): A's command 1.5 us after its entry, its
+        // last data bit 6.0 us later; a probe's INTF latch 3.7 us after its
+        // entry; after a wait for the bus, A's command 1.2 us and a probe's
+        // CS 2.0 us after the last frame's last bit. 0.2..1 us of jitter.
+        for &ppm in &[-100.0, 0.0, 100.0] {
+            let (s, bad, skipped, c_wrong, pll) = run_hyb_gap(76_800_000, ppm, 200_000, 75.0, 300.0, 114.0, 58.0, 98.0, &jit);
+            assert_eq!((bad, skipped, c_wrong), (0, 0, 0), "device 2026-12, ppm {ppm}: of {s}");
+            assert!(pll.locked, "device 2026-12, ppm {ppm}");
+            let got = (pll.rate_mhz() as f64 / 76_800_000.0 - 1.0) * 1e6;
+            assert!((got - ppm).abs() < 10.0, "device 2026-12, ppm {ppm}: {got:.1}");
         }
         // The geometry: B 8.6 us after A, A ~1.2 us (device) after an edge.
         let mut p = Pll::new(76_800_000, 0, 370);
@@ -733,11 +767,18 @@ mod tests {
     fn only_a_crystal_sized_lock_is_carried_to_another_rung() {
         let mut p = Pll::new(38_400_000, 0, 370);
         p.locked = true;
-        for &(ppm, other) in &[(-1.6, true), (900.0, true), (-1100.0, false), (2943.0, false)] {
+        for &(ppm, other, same) in &[(-1.6, true, true), (900.0, true, true), (-1100.0, false, true), (2400.0, false, true), (2943.0, false, false)] {
             let f = (p.f_nom as f64 * (1.0 + ppm * 1e-6)) as u64;
             p.f_avg = f << 8;
             assert_eq!(p.carry(false).is_some(), other, "{ppm} ppm");
-            assert!(p.carry(true).is_some(), "{ppm} ppm, same rung");
+            assert_eq!(p.carry(true).is_some(), same, "{ppm} ppm, same rung");
+        }
+        // A lock on (or near) the clamp is not carried, not even to the same
+        // rung (#331: it started every later session railed).
+        for &ppm in &[-4990.0, -2600.0, 4990.0] {
+            let f = (p.f_nom as f64 * (1.0 + ppm * 1e-6)) as u64;
+            p.f_avg = f << 8;
+            assert_eq!(p.carry(true), None, "{ppm} ppm, same rung");
         }
         p.locked = false;
         assert_eq!(p.carry(true), None);

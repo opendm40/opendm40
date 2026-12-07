@@ -415,14 +415,29 @@ pub mod stream {
     pub fn dma_finish() -> bool {
         spi::dma_finish()
     }
-    /// The hybrid data frame (76.8 kS/s): command `cmd` by the CPU (mode 0),
-    /// the read-period pulse, CKPH = 1, then `n` bytes by DMA into `rx`
-    /// (MOSI 0xFF from `tx`). False: the command byte timed out (CS is up
-    /// again, nothing running). The next entry ends it (`dma_finish`, which
-    /// also puts CKPH back to 0 for the mode-0 probe frames).
+    /// The hybrid frame (76.8 kS/s) in two halves, so that the stream ISR
+    /// does its bookkeeping while the command byte shifts (1.28 us at /8;
+    /// #331): the CPU sends the command in mode 0, DMA the data at CKPH = 1.
+    /// `hybrid_cmd` arms the channels, drops CS and writes `cmd`;
+    /// `hybrid_go` waits for it, makes the read-period pulse, sets CKPH and
+    /// starts the `n` data bytes. False: a status wait timed out (CS is up
+    /// again, nothing running). Hybrid sessions only (after
+    /// `dma_finish_hyb` or at the session's first frame: RX empty, CKPH 0).
     #[inline(always)]
-    pub fn hybrid_kick(cmd: u8, tx: *const u8, rx: *mut u8, n: u32) -> bool {
-        spi::hybrid_kick(cmd, tx, rx, n)
+    pub fn hybrid_cmd(cmd: u8, tx: *const u8, rx: *mut u8, n: u32) {
+        spi::hybrid_cmd(cmd, tx, rx, n)
+    }
+    #[inline(always)]
+    pub fn hybrid_go() -> bool {
+        spi::hybrid_go()
+    }
+    /// `dma_finish` for a hybrid frame (CKPH 1): no idle / drain checks
+    /// once every byte came back, CKPH back to 0 without a read, CS high
+    /// without the trailing CS_SETUP wait (`hybrid_cmd` keeps CS high long
+    /// enough).
+    #[inline(always)]
+    pub fn dma_finish_hyb() -> bool {
+        spi::dma_finish_hyb()
     }
 
     fn barrier() {
@@ -541,6 +556,14 @@ pub mod stream {
             w32(SR, 0);
         }
     }
+}
+
+/// A phase stamp of the stream ISR (feature isr-prof, logger.rs `isr::prof`).
+macro_rules! pmark {
+    ($i:expr) => {
+        #[cfg(feature = "isr-prof")]
+        crate::logger::isr::prof::mark($i);
+    };
 }
 
 mod spi {
@@ -812,6 +835,7 @@ mod spi {
     /// SPI2's DMA request enables (DMAREN | DMATEN: with a channel disabled a
     /// request does nothing, so the CPU-polled frames are unaffected).
     pub(super) fn dma_setup(on: bool) {
+        HYB_CTL0.store(unsafe { r32(SPI_CTL0) } & !1, Relaxed);
         unsafe {
             w32(dch(RXC, 0), 0);
             w32(dch(TXC, 0), 0);
@@ -853,38 +877,103 @@ mod spi {
         w32(dch(TXC, 0x0C), tx as u32);
     }
 
-    /// The hybrid frame (`stream::hybrid_kick`): the CPU part of `read` (CS,
-    /// the command byte in mode 0, the read-period pulse, CKPH = 1), then the
-    /// data bytes by DMA (the channels armed before CS goes low).
-    /// CPU time ~2.5 us at /8 (the command byte's 1.28 us is waited for:
-    /// the CKPH switch must come after it and before the first data clock).
+    /// SPI2 CTL0 of the session (CKPH 0, SPIEN set; `dma_setup`): the
+    /// hybrid frames switch CKPH with two writes and no read.
+    static HYB_CTL0: AtomicU32 = AtomicU32::new(0);
+
+    /// CKPH by two CTL0 writes from the cached value (SPI2 idle).
     #[inline(always)]
-    pub(super) fn hybrid_kick(cmd: u8, tx: *const u8, rx: *mut u8, n: u32) -> bool {
+    fn cpha_fast(on: bool) {
+        let c = HYB_CTL0.load(Relaxed) | on as u32;
         unsafe {
-            dma_arm(tx, rx, n);
+            w32(SPI_CTL0, c & !CTL0_SPIEN);
+            w32(SPI_CTL0, c | CTL0_SPIEN);
+        }
+    }
+
+    /// First half of a hybrid frame (`stream::hybrid_cmd`): the channels
+    /// armed for `n` bytes, CS low, the command byte written (SPI2 idle:
+    /// TBE is set, no wait). The CS high time before it is the arming plus
+    /// a short spin (the last frame raised CS without waiting).
+    #[inline(always)]
+    pub(super) fn hybrid_cmd(cmd: u8, tx: *const u8, rx: *mut u8, n: u32) {
+        pmark!(3);
+        unsafe {
+            w32(DMA_INTC0, 0x3D);
+            w32(DMA_INTC1, 0x3D << 22);
+            w32(dch(RXC, 0x04), n);
+            w32(dch(RXC, 0x0C), rx as u32);
+            w32(dch(TXC, 0x04), n);
+            w32(dch(TXC, 0x0C), tx as u32);
+            spin(CS_HOLD);
             set(GPIOD, CS, false);
             spin(CS_SETUP);
-            if !wait(STAT_TBE, STAT_TBE) {
-                return end(false);
-            }
             w16(SPI_DATA, cmd as u16);
+        }
+        pmark!(4);
+    }
+
+    /// Second half (`stream::hybrid_go`): the command byte's reply read
+    /// (RBNE, then idle), the read-period pulse, CKPH = 1, both channels
+    /// on. The MODER / CTL0 writes after the pulse take longer than
+    /// PULSE_LO, so there is no wait after it.
+    #[inline(always)]
+    pub(super) fn hybrid_go() -> bool {
+        unsafe {
+            // A failed frame leaves RX empty (`hybrid_cmd` does not drain).
             if !wait(STAT_RBNE, STAT_RBNE) {
+                drain_rx();
                 return end(false);
             }
+            pmark!(5);
             let _ = r32(SPI_DATA);
             if !idle() {
+                drain_rx();
                 return end(false);
             }
             modify32(GPIOC + MODER, 3 << (2 * SCK), 1 << (2 * SCK));
             set(GPIOC, SCK, true);
             spin(PULSE_HI);
             set(GPIOC, SCK, false);
-            spin(PULSE_LO);
             modify32(GPIOC + MODER, 3 << (2 * SCK), 2 << (2 * SCK));
-            cpha(true);
+            cpha_fast(true);
             w32(dch(RXC, 0), DMA_RX_CTL);
             w32(dch(TXC, 0), DMA_TX_CTL);
         }
+        pmark!(6);
+        true
+    }
+
+    /// End of a hybrid frame (`stream::dma_finish_hyb`): wait for the last
+    /// byte (bounded); a complete CKPH = 1 frame has ended its last clock
+    /// and the DMA has read every byte, so SPI2 is idle and RX empty: CKPH
+    /// back to 0 (those two writes are the CS hold time), CS high. A
+    /// timeout takes the full path of `dma_finish`.
+    #[inline(always)]
+    pub(super) fn dma_finish_hyb() -> bool {
+        pmark!(0);
+        let mut n = 0u32;
+        while unsafe { r32(dch(RXC, 0x04)) } != 0 {
+            n += 1;
+            if n >= WAIT_MAX {
+                TIMEOUTS.store(TIMEOUTS.load(Relaxed).wrapping_add(1), Relaxed);
+                unsafe {
+                    w32(dch(RXC, 0), 0);
+                    w32(dch(TXC, 0), 0);
+                    let _ = idle();
+                    drain_rx();
+                }
+                cpha_fast(false);
+                spin(CS_HOLD);
+                set(GPIOD, CS, true);
+                spin(CS_SETUP);
+                return false;
+            }
+        }
+        pmark!(1);
+        cpha_fast(false);
+        set(GPIOD, CS, true);
+        pmark!(2);
         true
     }
 
@@ -896,6 +985,7 @@ mod spi {
     /// the shift ends, and the receive register is emptied. True = complete.
     #[inline(always)]
     pub(super) fn dma_finish() -> bool {
+        pmark!(0);
         let mut n = 0u32;
         let mut ok = true;
         while unsafe { r32(dch(RXC, 0x04)) } != 0 {
@@ -906,6 +996,7 @@ mod spi {
                 break;
             }
         }
+        pmark!(1);
         unsafe {
             if !ok {
                 w32(dch(RXC, 0), 0);
@@ -920,6 +1011,7 @@ mod spi {
         spin(CS_HOLD);
         set(GPIOD, CS, true);
         spin(CS_SETUP); // CS high before any next frame
+        pmark!(2);
         ok
     }
 

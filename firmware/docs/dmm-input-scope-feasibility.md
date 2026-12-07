@@ -1283,7 +1283,9 @@ kS/s"), and the loop of c830e09 locks at the datasheet rate (below).
 - `dma_finish` (the next entry) puts CKPH back to 0 after the idle wait.
 - The probe frames (B: clear, C: read back) stay 2-byte DMA frames in the
   shift framing, at /8 **mode 0**: a marginal DO bit only blurs a probe
-  (AD2F read as 0), never a sample. Emulator with MisoErrRate 0.05 (50x the
+  (AD2F read as 0), never a sample. (Since #331 they are hybrid frames
+  too: on a unit whose DO came late at every bit no probe saw an edge,
+  11.13.) Emulator with MisoErrRate 0.05 (50x the
   default) at +100 ppm: locked, lost 0.
 - Entries B and C finish the last data frame, start their probe frame and
   only then store the sample (ring push + wave trigger); A does the same
@@ -1460,6 +1462,81 @@ in rows shows `overwritten`. The compact formats `LOG:FORMat PACKed | DLG`
 are lossless at 76.8 kS/s in the emulator without the logger panel; not
 measured on the device. The disk and the Wave view are the full-rate
 consumers.
+
+### 11.13 76.8 kS/s on units with a late /8 DO: bus work first (#331, 2026-12-02)
+
+**The failure.** On one DM40C (GD32F427VGT6, `DBGMCU_IDCODE` 0x22020413)
+the 76.8 kS/s stream never locked: the Wave view at 1 ms/div closed after
+~5 s ("Wave stopped: DMM changed"), a logger session never delivered a
+sample. Two causes, one after the other:
+
+1. The probe frames (B, C) ran /8 **mode 0** (11.12) and read AD2F from bit
+   0 of the reply's byte 1. On this unit every DO bit at /8 mode 0 came one
+   clock late: byte 1 was always 0x00, the flag sat in byte 2. No probe saw
+   an edge; the word ran onto the -5000 ppm clamp. The 38.4 kS/s probes
+   (/16) were fine. Fix: the probes are hybrid frames too (CKPH = 1 data
+   phase, INTF itself in byte 0), like A's data. The emulator reproduces
+   the unit with `MisoErrRate` 1 (`ad2streamtest.py --miso-err 1`).
+2. Hybrid probes cost the CPU a whole command byte each, and the ISR did
+   all its bookkeeping before it touched the bus. Measured with the
+   `isr-prof` feature (`DBG:ISRP?`, DWT stamps per ISR phase; APB1 costs
+   17 cycles = 85 ns per access on this part): A's last data bit came
+   ~9.3 us after its update, a probe's INTF latch ~4 us after its entry.
+   The window of 11.12 needs (B after its latch) + (A to its last data
+   bit) + (C waiting, then to its latch) < P, i.e. ~13.9 us in 13.02 us:
+   B overran the next A, C dropped its probe (late), every second sample
+   was skipped as late, 4 ISR entries per sample, 82 % CPU.
+
+**The ISR now** (`logger.rs` `hyb_entry`, hy3131 `hybrid_cmd` /
+`hybrid_go` / `dma_finish_hyb`): every entry of a hybrid session
+
+1. ends the last frame (`dma_finish_hyb`: the DMA count, two CTL0 writes
+   from a cached value for CKPH 0, CS high; 0.3 us instead of 1.1 us),
+2. arms the channels, drops CS and writes the command byte at once,
+3. does its bookkeeping while that byte shifts: a probe's result,
+   `on_a` / `on_b` / `on_c`, `set_interval`, A's stamp; C also stores the
+   last sample here,
+4. waits for the byte, makes the read-period pulse (no wait after it: the
+   MODER / CTL0 writes take longer than PULSE_LO), CKPH 1 by two writes,
+   starts the data / INTF byte by DMA,
+5. A only: stores the last sample (and the one B held: B no longer stores,
+   so it ends ~0.45 us before the next update instead of ~0.25 us).
+
+Device (same unit, release build, DWT stamps from the `isr-prof` build):
+A's command byte goes out 1.4 us after the entry and its last data bit
+comes ~7.6 us after its update; a probe latches INTF ~3.9 us after its
+update. B's latch sits on the edge, C's latch ~1.0-1.2 us before the next
+one, A's command ~2.2 us after the last one. The constants of 11.12 (beta
+8.6 us, c_off 7.4 us) stay: they are this working point (B's entry, ~4 us,
+must end before the next A; a larger beta would delay A).
+
+| check (2026-12-02, this unit) | result |
+|---|---|
+| logger 76 800 S/s, 6 x 4 s, each from a fresh start | locked, -0.9 .. -1.2 ppm, late / slips / overruns / timeouts / bad 0, 50 % "edge after B", 1.127 entries per sample, CPU 33.5 % |
+| logger 76 800 S/s, 60 s | 4 609 213 samples, all counters 0, max latency 0.24 us, CPU 34.8 % |
+| fast logger to the disk, 76 800 S/s, 10 s | 768 002 samples, lost 0, 76 800.08 S/s from the stamps |
+| Wave view at 1 ms/div, 15 s | runs, ~77 k samples/s, no stop |
+| 38 400 / 19 200 / 9 600 / 4 800 S/s | locked, all counters 0 (those paths are unchanged) |
+
+Emulator (`ad2streamtest.py`, 200 MIPS): every rung PASS, also with
+`--miso-err 1` (main: no lock at 76 800). The slow model (`--mips 110
+--isr-stall-ns 700`) now overstates this ISR (CPU 42 % against the
+device's 35 %): its B overruns the next A by ~0.7 us (counted as
+overruns; nothing lost, no late sample), the device's does not.
+
+**Also:** a 76.8 kS/s lock is carried to the next session only within
+2500 ppm of the nominal (ad2pll `CARRY_SAME_PPM`): a session that had run
+onto the clamp reported `locked`, and carrying its word started every
+later session on the clamp.
+
+**Measuring it.** `./build.sh --features isr-prof`: `DBG:ISRP? 0..2` per
+entry kind A / B / C (count, latency, per phase hits / mean / max ns;
+collected only after `DBG:ISRH 0,0,0,0,2`, the collection itself costs
+~3 us per counted entry), `DBG:ISRP? 3` the cost of 8 bus accesses,
+`DBG:ISRP? 4..7` 16 consecutive entries from the 100 000th (kind,
+latency, start, interval, body). `DBG:ISRH beta,c_off,c_late,late_a`
+overrides the geometry of the next sessions (0 = computed).
+`emu/hy3131/ad2streamtest.py --prof` prints them.
 
 ## 12. Inrush current on the stream (2026-10-22)
 
