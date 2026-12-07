@@ -64,6 +64,9 @@ mod scope {
         pub fn volts(&self, c: f32) -> f32 {
             c
         }
+        pub fn wave_band(&self) -> Option<(u32, bool)> {
+            None
+        }
     }
 }
 
@@ -88,6 +91,25 @@ mod meas {
         assert!((r.v[0] - 40.0).abs() < 0.2, "Freq {}", r.v[0]);
         assert!((r.v[9] - 0.025).abs() < 1e-4, "Cycl {}", r.v[9]);
         assert!((r.v[1] - 50.0).abs() < 1.0, "duty {}", r.v[1]);
+    }
+
+    // #337: the Wave view's peak detect record (min / max pairs at 4800
+    // S/s, 20 ms/div). A 5 kHz square's envelope alternates every sample:
+    // no timing items ("Freq: 2.20kHz" on the device). A 50 Hz square's
+    // pairs follow the signal: its timing stays.
+    #[test]
+    fn peak_detect_timing() {
+        use crate::scope_meas::peak_timing;
+        let env: Vec<u16> = (0..960).map(|i| if i % 2 == 0 { 200 } else { 800 }).collect();
+        let mut r = compute_codes(&env, 4800.0, 0.0, 0.01);
+        assert!(r.v[0] > 0.26 * 4800.0, "envelope Freq {}", r.v[0]);
+        peak_timing(&mut r, 4800.0);
+        assert!(r.v[0].is_nan() && r.v[9].is_nan() && r.v[1].is_nan(), "Freq {} Cycl {} duty {}", r.v[0], r.v[9], r.v[1]);
+        assert!((r.v[10] - 6.0).abs() < 1e-4, "Vpp {}", r.v[10]);
+        let d = square(960, 4800.0, 50.0, 0.0);
+        let mut r = compute_codes(&d, 4800.0, 0.0, 0.01);
+        peak_timing(&mut r, 4800.0);
+        assert!((r.v[0] - 50.0).abs() < 0.5, "50 Hz Freq {}", r.v[0]);
     }
 
     /// Triangle (`ramp` false) or rising ramp of codes lo..hi, `f` Hz.

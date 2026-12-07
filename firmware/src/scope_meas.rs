@@ -68,7 +68,23 @@ pub fn compute<S: Src + ?Sized>(d: &S, fs: f32, sc: &Scope) -> Results {
     // calibrated map per sample (that made a 50k-sample frame take ~100 ms).
     let v_0 = sc.volts(0.0);
     let v_k = sc.volts(1.0) - v_0;
-    compute_codes(d, fs, v_0, v_k)
+    let mut r = compute_codes(d, fs, v_0, v_k);
+    if sc.wave_band().is_some_and(|b| b.1) {
+        peak_timing(&mut r, fs);
+    }
+    r
+}
+
+/// The Wave view's peak detect record (#337, min / max pairs): a cycle
+/// faster than the rung's own band (~0.26 x fs) is the pairs' alternation,
+/// not the signal's (a 5 kHz square at 20 ms/div read "Freq: 2.20kHz"):
+/// the timing items are "--" then. The levels stay (the envelope's).
+pub fn peak_timing(r: &mut Results, fs: f32) {
+    if r.v[0] > 0.26 * fs {
+        for id in [0, 9, 1, 2, 3, 4, 5, 6, 18] {
+            r.v[id] = f32::NAN;
+        }
+    }
 }
 
 /// Sum of (v_0 + v_k c)^2 over `n` samples with code sum `s1` and code
