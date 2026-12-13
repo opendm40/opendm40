@@ -1170,6 +1170,10 @@ impl App {
                     tn += 8;
                 }
                 let mcu = if tn > 0 { core::str::from_utf8(&tb[..tn]).unwrap_or("--") } else { "--" };
+                let mut mb = [0u8; 32];
+                let chip = crate::board::mcu_line(&mut mb);
+                let mut fb = [0u8; 32];
+                let spi = crate::board::spi_flash_line(&mut fb);
                 let lines = [
                     (crate::tr!("Vendor"), "Alientek"),
                     (crate::tr!("Model"), model_name),
@@ -1177,6 +1181,8 @@ impl App {
                     (crate::tr!("Bootloader"), bl),
                     (crate::tr!("Software"), fw),
                     (crate::tr!("Hardware"), hw),
+                    ("MCU", chip),
+                    ("SPI flash", spi),
                     ("Board temp", mcu),
                 ];
                 ui::device_page(&lines);

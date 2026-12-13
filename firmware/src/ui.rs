@@ -3980,10 +3980,10 @@ pub fn device_page(lines: &[(&str, &str)]) {
     page_title("Device");
     lcd::fill_rect(0, PAGE_BAR_H as u16, lcd::W, lcd::H - PAGE_BAR_H as u16, M_BG);
     for (i, (label, value)) in lines.iter().enumerate() {
-        // Eight rows end 4 px above the screen edge.
-        let y = 48 + i as i16 * 34;
-        sf::rbox(rect(8, y, 464, 30), 6, M_TILE, M_BG);
-        sf::glyphs(sf::TEXT22, rect(20, y, 180, 30), label, STATUS_FG, M_TILE, 1, 0);
-        sf::glyphs(sf::TEXT22, rect(200, y, DEVICE_VALUE_W, 30), value, M_ACCENT, M_TILE, 1, 0);
+        // Nine rows end 6 px above the screen edge.
+        let y = 46 + i as i16 * 30;
+        sf::rbox(rect(8, y, 464, 28), 6, M_TILE, M_BG);
+        sf::glyphs(sf::TEXT22, rect(20, y, 180, 28), label, STATUS_FG, M_TILE, 1, 0);
+        sf::glyphs(sf::TEXT22, rect(200, y, DEVICE_VALUE_W, 28), value, M_ACCENT, M_TILE, 1, 0);
     }
 }

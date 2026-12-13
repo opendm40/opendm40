@@ -1867,6 +1867,8 @@ Windows 和 macOS：未测试。
 | Bootloader | Alientek bootloader 的版本 |
 | Software | opendm40 版本 |
 | Hardware | 硬件版本 |
+| MCU | 单片机的闪存和 SRAM 容量，由芯片自身报告 |
+| SPI flash | USB 磁盘芯片：型号，型号未知时显示 JEDEC ID |
 | Board temp | 主芯片的温度，仅作粗略参考 |
 
 点任意位置回到 Settings；**MENU** 回到主菜单。

@@ -209,6 +209,14 @@ fn clock_check(blocks: u32) -> ClockCheck {
     ClockCheck::Ok
 }
 
+/// JEDEC ID of the last `SpiFlash::new` (the Device page).
+static JEDEC: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// JEDEC ID (mfr << 16 | type << 8 | capacity) read at start-up; 0 before.
+pub fn jedec_id() -> u32 {
+    JEDEC.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 pub struct SpiFlash {
     /// JEDEC ID (mfr << 16 | type << 8 | capacity), as read at init.
     pub id: u32,
@@ -370,6 +378,7 @@ impl SpiFlash {
         } else if clock().0 == 4 {
             spi_config(CTL0_FAST);
         }
+        JEDEC.store(id, core::sync::atomic::Ordering::Relaxed);
         SpiFlash { id, blocks, failed: false }
     }
 
