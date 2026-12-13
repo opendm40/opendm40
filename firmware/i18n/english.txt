@@ -337,6 +337,7 @@ Leave and open the gallery again to retry
 Lost:
 Lowest V/div
 MANU
+MCU
 MANUAL
 MATH
 MAX
@@ -434,6 +435,7 @@ SIGNAL
 SLOW
 SMALL
 SOURCE
+SPI flash
 STOP
 Sample rate too low
 Saved LOGS/

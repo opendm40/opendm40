@@ -465,7 +465,8 @@ def main(argv=None):
     for i in range(3):
         s.add('sysbus WriteDoubleWord 0x%08X 0x%08X' % (0x1FFF7A10 + 4 * i, struct.unpack_from('<I', uid, 4 * i)[0]))
     print('chip UID:   ', uid.hex().upper(), '(opendm40 USB serial)')
-    s.add('sysbus WriteWord 0x1FFF7A22 0x0400')
+    # Memory density: flash 1024 KiB (upper half), SRAM 256 KiB (lower).
+    s.add('sysbus WriteDoubleWord 0x1FFF7A20 0x04000100')
     # DM40_BTRACE=DIR (firmware/tools/region-profile/rprof.py --trace): record
     # the code blocks executed while hy3131::HANDED is set (the AD2 stream
     # ISR owns the bus) into DIR/<name>-<pid>.btrace (peripherals/BTrace.cs).

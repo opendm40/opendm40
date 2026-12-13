@@ -46,7 +46,7 @@ bkpsram: Memory.MappedMemory @ sysbus 0x40024000
 usbhs_fifo: Miscellaneous.WordOnlyRam @ sysbus 0x40060000
     size: 0x1000
 
-// System memory: OTP 0x1FFF7800 (512 B + 16 lock), UID 0x1FFF7A10, flash size 0x1FFF7A22
+// System memory: OTP 0x1FFF7800 (512 B + 16 lock), UID 0x1FFF7A10, memory density 0x1FFF7A20
 sysmem: Memory.MappedMemory @ sysbus 0x1FFF0000
     size: 0xC000
 
