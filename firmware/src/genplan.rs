@@ -7,8 +7,12 @@
 //!   clock is 200 MHz, so the sample rate is 200 MHz / M with
 //!   M = (PSC+1)(ARR+1) and both fields 16 bit. DMA plays a circular table of
 //!   L samples that holds K whole periods. Output frequency:
-//!   `f = 200 MHz * K / (M * L)`. The sample rate is capped at the stock's
-//!   10 MS/s (M >= 20), the only rate verified on the device.
+//!   `f = 200 MHz * K / (M * L)`. The sample rate is capped at 6.67 MS/s
+//!   (M >= 30; the stock used up to 10 MS/s): at 10 MS/s the AD2 stream's
+//!   DMA frames on the same DMA0 delay a DAC request past the next TIM6
+//!   trigger, the DAC sets DMA underrun (DMAUDR1) and the output freezes at
+//!   its last sample (device: a 5 kHz square under any AD2 stream; 8 MS/s
+//!   held 20 s at 76.8 kS/s).
 //! - PWM path (square above 50 kHz): TIM12 CH1 on PB14, `f = 200 MHz / D`,
 //!   with D = ARR+1 and PSC = 0. Logic level: Vpp and offset do not apply.
 //!
@@ -23,8 +27,10 @@
 
 /// Timer kernel clock of TIM6 and TIM12 (APB1 x4, TIMPRE; clock.rs).
 pub const TIM_CLK_HZ: u32 = 200_000_000;
-/// Smallest TIM6 divisor: 10 MS/s, the stock's DAC update rate.
-pub const DIV_MIN: u32 = 20;
+/// Smallest TIM6 divisor: 6.67 MS/s (module doc: DAC DMA underrun at 10
+/// MS/s, the stock's rate, under the AD2 stream). Every wave still reaches
+/// its limit: 50 kHz with 133 samples per period (n_min 100 / 40).
+pub const DIV_MIN: u32 = 30;
 /// Highest DAC sample rate, S/s.
 pub const FS_MAX: u32 = TIM_CLK_HZ / DIV_MIN;
 /// Wave table length (DMA buffer in gen.rs).
@@ -53,8 +59,8 @@ const MULTI_PPM: u64 = 10;
 /// Phase A pass 2 gives up this much accuracy (ppm) for more samples per
 /// period.
 const SLACK_PPM: u64 = 1;
-/// Multi-period tables use at least FS_MAX / 2 = 5 MS/s, which keeps the phase
-/// jitter at or below 200 ns.
+/// Multi-period tables use at least FS_MAX / 2 = 3.33 MS/s, which keeps the
+/// phase jitter at or below 300 ns.
 const MULTI_DIV_MAX: u32 = 2 * DIV_MIN;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,7 +89,7 @@ impl Wave {
 
     /// Minimum samples per period the frequency search may use on the DAC
     /// path. Sine / triangle / ramp: 100, their sampling quality floor (a
-    /// 50 kHz wave at 5 MS/s or a 100 kHz one at 10 MS/s). Square: 40, as it
+    /// 50 kHz wave at 5 MS/s). Square: 40, as it
     /// has only two levels; a shorter table quantises the duty more coarsely
     /// (1/L, reported in `Out::duty`) but gives the K = 1 search more
     /// divisor pairs near 50 kHz.
@@ -97,7 +103,7 @@ impl Wave {
     /// Highest output frequency for this wave, Hz. A higher set frequency is
     /// clamped to this (UF-14), never silenced. DAC waves keep the stock
     /// 50 kHz: the analog stage after PA4 has not been measured above it.
-    /// Raise DAC_WAVE_MAX (up to FS_MAX / n_min = 100 kHz) after the device
+    /// Raise DAC_WAVE_MAX (up to FS_MAX / n_min = 66 kHz) after the device
     /// test shows a clean, full-amplitude output there.
     pub const fn max_hz(self) -> u32 {
         match self {
@@ -350,14 +356,14 @@ fn k1(f: u32, n: u32) -> Option<Cand> {
 /// negligible accuracy cost. At most 2 x 1960 candidates.
 ///
 /// Phase B, multi-period table (K >= 2; not for a square), only when phase A
-/// is off by more than MULTI_PPM: M = 20 ..= 40 (5..10 MS/s), every L up to
+/// is off by more than MULTI_PPM: M = 30 ..= 60 (3.33..6.67 MS/s), every L up to
 /// N_MAX with L / K >= n_min, K = round(f M L / 200 MHz). It walks L with a
 /// running quotient/remainder, so there is no division in the loop. At most
 /// 21 x 2000 candidates (a few ms on the device). B is used only if it at
 /// least halves A's error.
 pub fn plan_dac(f: u32, n_min: u32, multi: bool) -> Timing {
     let f = f.max(1);
-    // FS_MAX / f + 1: at M = 20 that n gives the nearest frequency just below f.
+    // FS_MAX / f + 1: at M = DIV_MIN that n gives the nearest frequency just below f.
     let n_hi = (N_MAX as u32).min(FS_MAX / f + 1).max(n_min.min(N_MAX as u32)).max(2);
     let n_lo = n_min.clamp(2, n_hi);
     let mut min: Option<Cand> = None;

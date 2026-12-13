@@ -1839,6 +1839,8 @@ pub mod isr {
             }
         }
         inc(&ring.ticks);
+        // After the frames: a generator frozen by a DAC DMA underrun goes on.
+        crate::gen::fix_underrun();
         let dt = r32(DWT_CYCCNT).wrapping_sub(t0);
         BUSY16.store(BUSY16.load(Relaxed).wrapping_add(dt >> 4), Relaxed);
         if dt > ring.max_isr_cyc.load(Relaxed) {

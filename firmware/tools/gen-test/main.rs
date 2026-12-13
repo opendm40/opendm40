@@ -46,13 +46,13 @@ fn stock_hz(f: u32) -> f64 {
 }
 
 /// Best single-period (K = 1) error over every L in n_min..=2000 and every
-/// divisor M >= 20 that PSC = 0 can express (M <= 65536). Hz.
+/// divisor M >= DIV_MIN that PSC = 0 can express (M <= 65536). Hz.
 fn brute_k1(f: u32, n_min: u32) -> f64 {
     let mut best = f64::MAX;
     for n in n_min..=2000u32 {
         let m0 = 200_000_000u64 / (f as u64 * n as u64);
         for m in [m0, m0 + 1] {
-            if m < 20 || m > 65536 {
+            if m < DIV_MIN as u64 || m > 65536 {
                 continue;
             }
             let e = (200e6 / (m as f64 * n as f64) - f as f64).abs();
@@ -66,7 +66,7 @@ fn check_timing(w: Wave, f: u32, t: &Timing) {
     let tgt = target_hz(w, f);
     match t.path {
         Path::Dac => {
-            check!(t.div() >= DIV_MIN as u64, "{w:?} {f}: div {} < 20", t.div());
+            check!(t.div() >= DIV_MIN as u64, "{w:?} {f}: div {} < {DIV_MIN}", t.div());
             check!(t.len as usize <= N_MAX && t.len >= 2, "{w:?} {f}: len {}", t.len);
             check!(t.cycles >= 1, "{w:?} {f}: cycles 0");
             check!(
@@ -123,7 +123,11 @@ fn main() {
             }
             let es = (stock_hz(f) - f as f64).abs() / f as f64 * 1e6;
             max_stock = max_stock.max(es);
-            if e > es + 1.0 + 1e-6 {
+            // The stock ran the DAC at 10 MS/s; DIV_MIN caps it lower (DAC
+            // DMA underrun, genplan.rs), so a stock hit that needs a faster
+            // rate is out of reach: worse than the stock only counts where
+            // the best single-period table at DIV_MIN is not worse too.
+            if e > es + 1.0 + 1e-6 && e > brute_k1(f, w.n_min()) / f as f64 * 1e6 + 1.0 + 1e-6 {
                 worse_than_stock += 1;
                 println!("  worse than stock: {w:?} {f} Hz: {e:.3} ppm vs {es:.3} ppm, {t:?}");
             }
@@ -154,7 +158,7 @@ fn main() {
         // Sine/triangle/ramp: multi-period tables keep it near the 1/(2 D)
         // limit of D = 4000 at 50 kHz (125 ppm). Square (K = 1 only): bounded
         // by the best single-period table, checked above for every frequency.
-        let bound = if w == Wave::Square { 1000.0 } else { 130.0 };
+        let bound = if w == Wave::Square { max_k1.max(1000.0) + 1.0 } else { 130.0 };
         check!(max_ppm <= bound, "{name}: max error {max_ppm} ppm > {bound}");
         check!(worse_than_stock == 0, "{name}: {worse_than_stock} frequencies worse than the stock algorithm");
         check!(worse_than_k1 == 0, "{name}: {worse_than_k1} frequencies > 1 ppm worse than the brute-force K=1 optimum");

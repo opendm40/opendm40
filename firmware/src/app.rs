@@ -4942,6 +4942,8 @@ impl App {
                     }
                     out.put_u32(*v);
                 }
+                out.put_bytes(b",");
+                out.put_u32(crate::gen::underruns());
                 true
             }
             C::DbgGenLag(None) => {

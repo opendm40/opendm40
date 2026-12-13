@@ -980,7 +980,8 @@ pub enum Cmd {
     /// DBG:GENTRIG:LAG <ns>: the GEN channel's lag (scope::set_gen_lag).
     #[cfg_attr(not(feature = "dbg-dev"), allow(dead_code))]
     DbgGenLag(Option<f32>),
-    /// DBG:GENTRIG:STAT?: the generator phase readings (gen::stats).
+    /// DBG:GENTRIG:STAT?: the generator phase readings (gen::stats), then the
+    /// DAC DMA underruns cleared (gen::underruns).
     #[cfg_attr(not(feature = "dbg-dev"), allow(dead_code))]
     DbgGenStat,
     /// DBG:CH2:LAG <us>: the DMM CH2's conversion lag (scope_ch2).
