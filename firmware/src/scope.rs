@@ -3340,6 +3340,9 @@ impl Scope {
             // the trigger re-arms); roll just goes on (a short gap in the
             // trace, as the timestamps say).
             wv().dropped = holes;
+            // The current peak detect block lost samples: its pair is made
+            // from the samples after the hole only.
+            wv().pacc = (u16::MAX, 0, false);
             if !self.rolling {
                 let w = wv();
                 w.first = w.tot;
@@ -3448,9 +3451,11 @@ fn rec_of(s: u64, blk: u32) -> u64 {
     if blk <= 1 { s } else { s / blk as u64 * 2 }
 }
 
-/// Record index -> the stream index of its block's first sample.
+/// Record index -> the stream index of its block's first sample,
+/// Rounded up to a whole pair: an event in the returned block maps to a
+/// record index of at least `r` (`rec_of`).
 fn str_of(r: u64, blk: u32) -> u64 {
-    if blk <= 1 { r } else { r / 2 * blk as u64 }
+    if blk <= 1 { r } else { r.div_ceil(2) * blk as u64 }
 }
 
 /// Debug: latch word, record DMA count left, first sample, GPIOB IDR.

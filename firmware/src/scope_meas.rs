@@ -69,22 +69,61 @@ pub fn compute<S: Src + ?Sized>(d: &S, fs: f32, sc: &Scope) -> Results {
     let v_0 = sc.volts(0.0);
     let v_k = sc.volts(1.0) - v_0;
     let mut r = compute_codes(d, fs, v_0, v_k);
-    if sc.wave_band().is_some_and(|b| b.1) {
-        peak_timing(&mut r, fs);
+    // The frame's own rate, not the timebase now: a stopped peak detect
+    // record zoomed to 1 or 2 ms/div is still min / max pairs.
+    if sc.wave_band().is_some() && fs < crate::scope::WAVE_PEAK_FS as f32 {
+        peak_timing(d, &mut r, fs);
     }
     r
 }
 
-/// The Wave view's peak detect record (#337, min / max pairs): a cycle
-/// faster than the rung's own band (~0.26 x fs) is the pairs' alternation,
-/// not the signal's (a 5 kHz square at 20 ms/div read "Freq: 2.20kHz"):
-/// the timing items are "--" then. The levels stay (the envelope's).
-pub fn peak_timing(r: &mut Results, fs: f32) {
-    if r.v[0] > 0.26 * fs {
-        for id in [0, 9, 1, 2, 3, 4, 5, 6, 18] {
+/// The Wave view's peak detect record (#337, one min / max pair per block
+/// of stream samples). When most pairs span most of the frame's range the
+/// signal swings within a block: its timing in the record is the pairs'
+/// alternation, not the signal's, and may alias to a plausible value
+/// (a 3.6 kHz sine at 20 ms/div read "Freq: 1.20kHz"); the mean and the RMS
+/// weigh one minimum and one maximum per block, whatever the duty (a 6 %
+/// pulse train read Vavg 50 %). Those items are "--" then; Vpp, Vmax and
+/// Vmin (the envelope's) stay.
+pub fn peak_timing<S: Src + ?Sized>(d: &S, r: &mut Results, fs: f32) {
+    if r.v[0] > 0.26 * fs || peak_unresolved(d) {
+        for id in [0, 9, 1, 2, 3, 4, 5, 6, 11, 18, 19] {
             r.v[id] = f32::NAN;
         }
     }
+}
+
+/// More than half of the pairs span over 60 % of the frame's range, for
+/// either pair alignment (the frame may start on a pair's second sample).
+/// A signal below the block rate keeps most pairs narrow: a square's only
+/// wide pairs hold its edges; a sine at a quarter of the record rate has
+/// about a third of its pairs wide.
+pub fn peak_unresolved<S: Src + ?Sized>(d: &S) -> bool {
+    let n = d.len();
+    if n < 8 {
+        return false;
+    }
+    let (mut lo, mut hi) = (u16::MAX, 0u16);
+    for i in 0..n {
+        let c = d.at(i);
+        lo = lo.min(c);
+        hi = hi.max(c);
+    }
+    let thr = (hi.saturating_sub(lo) as u32 * 3 / 5) as u16;
+    if thr == 0 {
+        return false;
+    }
+    (0..2).any(|o| {
+        let (mut wide, mut pairs) = (0u32, 0u32);
+        let mut i = o;
+        while i + 1 < n {
+            let (a, b) = (d.at(i), d.at(i + 1));
+            wide += (a.abs_diff(b) > thr) as u32;
+            pairs += 1;
+            i += 2;
+        }
+        wide * 2 > pairs
+    })
 }
 
 /// Sum of (v_0 + v_k c)^2 over `n` samples with code sum `s1` and code
