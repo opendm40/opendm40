@@ -156,9 +156,9 @@ fn main() {
             total_us / nplans as f64
         );
         // Sine/triangle/ramp: multi-period tables keep it near the 1/(2 D)
-        // limit of D = 4000 at 50 kHz (125 ppm). Square (K = 1 only): bounded
-        // by the best single-period table, checked above for every frequency.
-        let bound = if w == Wave::Square { max_k1.max(1000.0) + 1.0 } else { 130.0 };
+        // limit of D = 4000 at 50 kHz (125 ppm). Square (K = 1 only): the
+        // best single-period table at DIV_MIN 30 is 1067 ppm off at worst.
+        let bound = if w == Wave::Square { 1100.0 } else { 130.0 };
         check!(max_ppm <= bound, "{name}: max error {max_ppm} ppm > {bound}");
         check!(worse_than_stock == 0, "{name}: {worse_than_stock} frequencies worse than the stock algorithm");
         check!(worse_than_k1 == 0, "{name}: {worse_than_k1} frequencies > 1 ppm worse than the brute-force K=1 optimum");

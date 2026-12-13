@@ -8,11 +8,11 @@
 //!   M = (PSC+1)(ARR+1) and both fields 16 bit. DMA plays a circular table of
 //!   L samples that holds K whole periods. Output frequency:
 //!   `f = 200 MHz * K / (M * L)`. The sample rate is capped at 6.67 MS/s
-//!   (M >= 30; the stock used up to 10 MS/s): at 10 MS/s the AD2 stream's
-//!   DMA frames on the same DMA0 delay a DAC request past the next TIM6
-//!   trigger, the DAC sets DMA underrun (DMAUDR1) and the output freezes at
+//!   (M >= 30; the stock used up to 10 MS/s): at 10 MS/s the AD2 stream
+//!   (its DMA frames on DMA0, SPI2 on APB1 with the DAC; cause inferred)
+//!   delays a DAC request past the next TIM6 trigger, the DAC sets DMA underrun (DMAUDR1) and the output freezes at
 //!   its last sample (device: a 5 kHz square under any AD2 stream; 8 MS/s
-//!   held 20 s at 76.8 kS/s).
+//!   froze within 60 s at 76.8 kS/s, 6.25 MS/s once in 4 min).
 //! - PWM path (square above 50 kHz): TIM12 CH1 on PB14, `f = 200 MHz / D`,
 //!   with D = ARR+1 and PSC = 0. Logic level: Vpp and offset do not apply.
 //!
@@ -359,7 +359,7 @@ fn k1(f: u32, n: u32) -> Option<Cand> {
 /// is off by more than MULTI_PPM: M = 30 ..= 60 (3.33..6.67 MS/s), every L up to
 /// N_MAX with L / K >= n_min, K = round(f M L / 200 MHz). It walks L with a
 /// running quotient/remainder, so there is no division in the loop. At most
-/// 21 x 2000 candidates (a few ms on the device). B is used only if it at
+/// 31 x 2000 candidates (a few ms on the device). B is used only if it at
 /// least halves A's error.
 pub fn plan_dac(f: u32, n_min: u32, multi: bool) -> Timing {
     let f = f.max(1);

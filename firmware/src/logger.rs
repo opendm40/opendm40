@@ -1663,6 +1663,8 @@ pub mod isr {
 
     /// Main loop, after `hy::stream::stop`: keep the lock for the next one.
     pub(super) fn stopped() {
+        // The last frames can underrun the DAC after the last tick's check.
+        crate::gen::fix_underrun();
         unsafe {
             let pll = &*core::ptr::addr_of!(PLL);
             if (*core::ptr::addr_of!(DMA)).hyb {

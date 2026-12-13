@@ -8,7 +8,7 @@ section named after the tag as the release notes; how to cut a release:
 ## Unreleased
 
 - **Scope: wide graph.** A swipe right on the right panel hides it; the graph and the measurement row take the whole width, with a 5th measurement (MF > Measure takes five). A swipe left from the right edge brings the panel back ([manual](docs/manual/README.md#the-scope-page)).
-- **Generator:** the output no longer stops at one level while the Wave view or the fast logger runs (a 5 kHz square or triangle froze within seconds). The DAC runs at up to 6.67 MS/s instead of 10 MS/s; the frequencies stay as accurate.
+- **Generator:** the output no longer stops at one level while the Wave view or the fast logger runs (a 5 kHz square or triangle froze within seconds). The DAC runs at up to 6.67 MS/s instead of 10 MS/s: sine, triangle and ramp frequencies stay as accurate, a square's is up to 0.11 % off (was 0.09 %).
 
 - Continuity and diode: the green band says **BEEP**, not **SHORT**: in continuity it comes on below about 67 Ω, which is not always a short. Ω has no beep and no band.
 
