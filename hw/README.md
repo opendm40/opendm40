@@ -321,9 +321,12 @@ the flash can be read or written this way.
 bootloader, the FS-loader with its UID-bound data, the calibration and the
 application. Before it, make the opendm40 backup
 ([the manual, Back up your meter](../docs/manual/README.md#back-up-your-meter))
-**including `DEBUG/MCUFLASH.BIN`**, the whole 1 MiB flash, raw; check it (two
-copies, `dd ... iflag=direct`, equal; its slices equal the `INFO/` files).
-The calibration and the boot data of a unit exist nowhere else.
+**including `DEBUG/MCUFLASH.BIN`**, the whole 1 MiB flash, raw. Check it:
+two copies (remount the disk between them) are equal, and its slices equal
+`INFO/ROMBOOT.BIN` (offset `0x0`), `LOADER.BIN` (`0xA0000`), `BOOTDATA.BIN`
+(`0xA4000`) and `CALIB.BIN` (`0xC0000`). The calibration and the boot data
+of a unit are not in any update file; besides this backup, only the
+write-once safety copy on the meter's SPI flash has them.
 
 The option-byte sequence (GD32F4 FMC, register-compatible with the STM32F4
 FLASH_OPTKEYR / OPTCR):
@@ -337,8 +340,8 @@ probe-rs write $P b32 0x40023C14 0x2FFFAAEE   # + OB_START: the mass erase start
 ```
 
 The values assume `FMC_OBCTL0` = `0x2FFFBBED`, as on the unit this was
-done on. Read your unit's value first with `DBG:PEEK? 0x40023C14` (a
-developer image, `build.sh --dev`;
+done on. Read your unit's value first with `DBG:PEEK? 0x40023C14` (an
+image built with `build.sh --features memprobe`;
 [hidden-memory.md](../firmware/docs/hidden-memory.md)) and change only its
 bits 8..15 (SPC). **Never write SPC `0xCC`**:
 level 2 disables the debug port for good. SWD does not answer for about

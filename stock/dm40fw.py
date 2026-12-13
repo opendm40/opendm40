@@ -261,6 +261,10 @@ def flash_image(flash, fw):
         raise ValueError('flash dump is %d bytes, not %d (1 MiB from 0x%08x)' % (len(flash), FLASH_SIZE, FLASH_BASE))
     dec = decode(fw)
     w0, length, w2, body = split(dec)
+    if w0 != header_word0(length, w2):
+        raise ValueError('header CRC 0x%08x != 0x%08x: not an intact update file' % (w0, header_word0(length, w2)))
+    if w2 & 0xffff != body_checksum(body):
+        raise ValueError('body CRC 0x%04x != 0x%04x: not an intact update file' % (w2 & 0xffff, body_checksum(body)))
     a = LOAD_ADDR - FLASH_BASE
     if a + len(body) > APP_END - FLASH_BASE:
         raise ValueError('body of 0x%x bytes passes 0x%08x (the FS-loader)' % (len(body), APP_END))

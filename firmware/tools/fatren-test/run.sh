@@ -547,7 +547,19 @@ for k in native stock; do
     python3 -I $FW flashimg $W/mcu.bin $f $W/swd_$k.bin >/dev/null && cmp $W/swd_$k.bin $W/f1m_$k || { echo "FAIL: flashimg $k"; exit 1; }
 done
 python3 -I $FW flashimg $W/fw.bin $NATIVE $W/swd_bad.bin 2>/dev/null && { echo "FAIL: flashimg took a short dump"; exit 1; }
-echo "ok: dm40fw.py flashimg: MCUFLASH.BIN + native / stock update file == the installed flash; a short dump refused"
+# A corrupted update file (one body bit, then one header bit) is refused.
+python3 -I - $FW $NATIVE $W/bad_body.bin $W/bad_hdr.bin <<'PY'
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location('dm40fw', sys.argv[1]); d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)
+dec = d.decode(open(sys.argv[2], 'rb').read())
+for out, off in ((sys.argv[3], 12 + 0x1000), (sys.argv[4], 8)):
+    b = bytearray(dec); b[off] ^= 1
+    open(out, 'wb').write(d.encode(bytes(b)))
+PY
+for k in bad_body bad_hdr; do
+    python3 -I $FW flashimg $W/mcu.bin $W/$k.bin $W/swd_bad.bin 2>/dev/null && { echo "FAIL: flashimg took $k"; exit 1; }
+done
+echo "ok: dm40fw.py flashimg: MCUFLASH.BIN + native / stock update file == the installed flash; a short dump, a corrupted body or header refused"
 mtype -i $VD ::INFO/BACKUP.TXT
 [ $(grep -c " BIN\| TXT" $W/vdir) = 9 ] && echo "ok: INFO/: 9 files" || { echo "FAIL at line $LINENO"; exit 1; }
 vdisk $W/f1m_stock $VD

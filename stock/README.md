@@ -55,7 +55,8 @@ A raw 1 MiB flash dump (the opendm40 USB disk's `DEBUG/MCUFLASH.BIN`) with
 an update file installed as the vendor FS-loader does it:
 `0x08004000..0x0809FFFF` erased, the body from `0x08004000`, the file's
 decoded 12-byte header at the marker `0x08008000`. Bootloader, FS-loader and
-calibration stay as in the dump. Refused: a dump that is not 1 MiB, a body
+calibration stay as in the dump. Refused: a dump that is not 1 MiB, an update
+file whose header or body CRC does not match, a body
 reaching `0x080A0000`, a body whose marker bytes are not `0xFF`. Writing
 the result at `0x08000000` over SWD: [hw/README.md, SWD](../hw/README.md#swd).
 
