@@ -1177,8 +1177,11 @@ impl App {
             self.sp_math();
             return;
         }
-        if self.scope.rolling() {
-            // No linear record in roll: no spectrum.
+        // No linear record in roll; a peak detect record (min / max pairs,
+        // not evenly spaced samples: a 3.6 kHz sine at 20 ms/div peaked at
+        // 1.2 kHz): no spectrum.
+        let peak = self.scope.wave_band().is_some() && f.fs < crate::scope::WAVE_PEAK_FS;
+        if self.scope.rolling() || peak {
             if fft().bins > 0 {
                 fft().clear();
                 self.sp_math();

@@ -137,9 +137,19 @@ mod meas {
             let d = peak(|t| if (t * 50.0) % 1.0 < 0.5 { 1.0 } else { -1.0 }, 960, start);
             let r = peak_r(&d);
             assert!((r.v[0] - 50.0).abs() < 0.5 && (r.v[19] - 5.12).abs() < 0.2, "50 Hz square: Freq {} Vavg {}", r.v[0], r.v[19]);
+            // Fewer than PEAK_MIN_SPP record samples per period: the
+            // frequency stays; the duty, Vavg and Vrms of the pairs do not
+            // (a 600 Hz pulse of 4 stream samples read duty 12.5 %).
             let d = peak(|t| (2.0 * PI * 600.0 * t).sin(), 960, start);
             let r = peak_r(&d);
-            assert!((r.v[0] - 600.0).abs() < 6.0 && !r.v[11].is_nan(), "600 Hz sine: Freq {} Vrms {}", r.v[0], r.v[11]);
+            assert!((r.v[0] - 600.0).abs() < 6.0 && r.v[11].is_nan(), "600 Hz sine: Freq {} Vrms {}", r.v[0], r.v[11]);
+            let d = peak(|t| if (t * 600.0) % 1.0 < 4.0 / 64.0 { 1.0 } else { -1.0 }, 960, start);
+            let r = peak_r(&d);
+            assert!((r.v[0] - 600.0).abs() < 6.0 && r.v[1].is_nan() && r.v[19].is_nan(), "600 Hz pulse: Freq {} duty {} Vavg {}", r.v[0], r.v[1], r.v[19]);
+            // 50 Hz: 96 record samples per period, the duty within 3 %.
+            let d = peak(|t| if (t * 50.0) % 1.0 < 0.1 { 1.0 } else { -1.0 }, 960, start);
+            let r = peak_r(&d);
+            assert!((r.v[1] - 10.0).abs() < 3.2, "50 Hz 10 % pulse: duty {}", r.v[1]);
         }
     }
 

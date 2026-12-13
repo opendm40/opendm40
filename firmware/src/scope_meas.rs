@@ -84,14 +84,28 @@ pub fn compute<S: Src + ?Sized>(d: &S, fs: f32, sc: &Scope) -> Results {
 /// (a 3.6 kHz sine at 20 ms/div read "Freq: 1.20kHz"); the mean and the RMS
 /// weigh one minimum and one maximum per block, whatever the duty (a 6 %
 /// pulse train read Vavg 50 %). Those items are "--" then; Vpp, Vmax and
-/// Vmin (the envelope's) stay.
+/// Vmin (the envelope's) stay. Below the block rate a pair still holds an
+/// edge as one high and one low sample, and a pulse within one block as one
+/// high sample, so the duty, the widths, Vavg and Vrms are off by up to a
+/// pair per edge: they need PEAK_MIN_SPP record samples per period (2 per
+/// edge = 3 % of the period at most), else only the frequency and the
+/// period stay (a 600 Hz pulse of 4 stream samples at 20 ms/div read duty
+/// 12.5 % of 6.25 %).
 pub fn peak_timing<S: Src + ?Sized>(d: &S, r: &mut Results, fs: f32) {
     if r.v[0] > 0.26 * fs || peak_unresolved(d) {
         for id in [0, 9, 1, 2, 3, 4, 5, 6, 11, 18, 19] {
             r.v[id] = f32::NAN;
         }
+    } else if r.v[0] * PEAK_MIN_SPP > fs {
+        for id in [1, 2, 3, 4, 5, 6, 11, 18, 19] {
+            r.v[id] = f32::NAN;
+        }
     }
 }
+
+/// Record samples per period the peak detect record needs for the duty,
+/// the widths, Vavg and Vrms (`peak_timing`).
+pub const PEAK_MIN_SPP: f32 = 64.0;
 
 /// More than half of the pairs span over 60 % of the frame's range, for
 /// either pair alignment (the frame may start on a pair's second sample).

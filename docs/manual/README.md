@@ -1694,9 +1694,11 @@ The Wave view is the scope with only the DMM channel on: its colour, its
   timebase you last used in it (until you switch the meter off).
 - Bandwidth: about a quarter of the sample rate, shown in the bar at the
   top while the view runs: **BW 20.0kHz** at 1 ms/div, **BW 10.0kHz** at
-  2 ms/div. From 5 ms/div the view uses peak detect (**PK 10.0kHz**): a
-  faster signal shows as a filled band, not as a flat line at its mean;
-  frequency, period, duty, widths, Vavg and Vrms show **--** then.
+  2 ms/div. From 5 ms/div the view uses peak detect (**PK 10.0kHz**): it
+  samples at 38 400/s and keeps the minimum and the maximum of each block,
+  so a faster signal shows as a filled band, not as a flat line at its mean;
+  frequency, period, duty, widths, Vavg and Vrms show **--** then. Duty,
+  widths, Vavg and Vrms also need 64 points per period of the shown rate.
 - Coupling: AC V is AC-coupled; hold the **DMM** title to
   switch between the DC V and the AC V signal path. AC mV and the current
   paths are DC-coupled. DC A uses the AC A path (DC-coupled).

@@ -643,11 +643,13 @@ pub trait WaveSource {
 
 /// The DMM wave view's timebases: 1 ms/div (index 15) .. 50 s/div, roll
 /// from 200 ms/div as the MCX scope (docs/dmm-input-scope-feasibility.md
-/// 3.1: the AD2 band is ~0.25 x the rate, nothing faster to show; 1 ms/div
-/// needs the chip's top rate, 76.8 kS/s, 11.12).
+/// 3.1: the AD2 band is ~0.25 x the rate; 1 ms/div needs the chip's top
+/// rate, 76.8 kS/s, 11.12). Below WAVE_PEAK_FS the record keeps a min / max
+/// pair per block of a 38.4 kS/s stream (peak detect, `wave_stream_fs`).
 pub const WAVE_TB_MIN: usize = 15;
 
-/// AD2 rate (a hy3131::ad2_r26_for rung) for a wave timebase: >= 400
+/// Record rate (a hy3131::ad2_r26_for rung; below WAVE_PEAK_FS the stream
+/// runs at WAVE_PEAK_FS, peak detect) for a wave timebase: >= 400
 /// samples per screen up to 20 ms/div: 76800 S/s at 1 ms/div and 38400 at
 /// 2 ms/div (768 samples on the 10 divisions; the hybrid / plain DMA
 /// frames, feasibility 11.12 / 11.11), 9600 S/s at 5 ms/div. The chip's
