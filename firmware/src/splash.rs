@@ -120,6 +120,10 @@ fn dark(c: Color) -> Color {
 }
 
 /// Screen rows y0..y1: the image, the box `bx` darkened, `texts` over it.
+/// Region A2 (zero-wait, link-native.x): boot only, and region C had too
+/// little room for it in the developer image (`--dev`: < 4 KiB free).
+#[inline(never)]
+#[cfg_attr(target_os = "none", link_section = ".text.a2.splash_paint")]
 fn paint(y0: i16, y1: i16, bx: (i16, i16, i16, i16), texts: &mut [Over]) {
     let mut row = [BG; lcd::W as usize];
     lcd::set_window(0, y0 as u16, lcd::W - 1, y1 as u16 - 1);

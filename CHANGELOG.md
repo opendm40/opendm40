@@ -7,6 +7,8 @@ section named after the tag as the release notes; how to cut a release:
 
 ## Unreleased
 
+- **Start-up picture:** a 480 × 320 `SPLASH.BMP` on the meter's disk shows behind the start-up screen; `dm40dbg.py splash IMAGE` converts any picture and sends it over USB, `--remove` deletes it ([manual](docs/manual/README.md#your-own-start-up-picture)).
+
 - **Scope: wide graph.** A swipe right on the right panel hides it; the graph and the measurement row take the whole width, with a 5th measurement (MF > Measure takes five). A swipe left from the right edge brings the panel back ([manual](docs/manual/README.md#the-scope-page)).
 
 - Continuity and diode: the green band says **BEEP**, not **SHORT**: in continuity it comes on below about 67 Ω, which is not always a short. Ω has no beep and no band.
