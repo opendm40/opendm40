@@ -307,14 +307,14 @@ the header pulls it low.
 
 ### SWD
 
-Tried on one meter (GD32F427VGT6) on 2026-12-02 with a Raspberry Pi Debug
-Probe (CMSIS-DAP) and probe-rs 0.26, chip `STM32F427VG`: its flash
-algorithm works for the GD32F427 (same sectors, 4 × 16 + 64 + 7 × 128 KB).
+Probe: any CMSIS-DAP probe (a Raspberry Pi Debug Probe was used) with
+probe-rs 0.26, chip `STM32F427VG`: its flash algorithm works for the
+GD32F427VGT6 (same sectors, 4 × 16 + 64 + 7 × 128 KB).
 
 **At read protection level 1** the debugger connects (`probe-rs info`, a
 read of `DBGMCU_IDCODE`), but once it is attached the flash is blocked for
-the CPU too: the running firmware faulted, the core locked up and the meter
-dropped off USB until a power cycle with the probe disconnected. Nothing in
+the CPU too: the running firmware faults, the core locks up and the meter
+drops off USB until a power cycle with the probe disconnected. Nothing in
 the flash can be read or written this way.
 
 **Lifting it (level 1 → 0) erases the whole MCU flash**: the Alientek
@@ -336,9 +336,11 @@ probe-rs write $P b32 0x40023C14 0x2FFFAAEC   # FMC_OBCTL0: SPC 0xBB -> 0xAA, th
 probe-rs write $P b32 0x40023C14 0x2FFFAAEE   # + OB_START: the mass erase starts
 ```
 
-`0x2FFFBBED` was this unit's `FMC_OBCTL0` (read with `DBG:PEEK?`,
-[hidden-memory.md](../firmware/docs/hidden-memory.md)); on another unit
-change only bits 8..15 (SPC) of its own value. **Never write SPC `0xCC`**:
+The values assume `FMC_OBCTL0` = `0x2FFFBBED`, as on the unit this was
+done on. Read your unit's value first with `DBG:PEEK? 0x40023C14` (a
+developer image, `build.sh --dev`;
+[hidden-memory.md](../firmware/docs/hidden-memory.md)) and change only its
+bits 8..15 (SPC). **Never write SPC `0xCC`**:
 level 2 disables the debug port for good. SWD does not answer for about
 5 s while the erase runs.
 
@@ -353,14 +355,13 @@ probe-rs download --chip STM32F427VG --binary-format bin --base-address 0x080000
 ```
 
 `MCUFLASH.BIN` written as it is gives back the flash exactly as it was
-dumped. The meter of 2026-12-02 verified the whole 1 MiB after the write;
-it boots and runs opendm40 normally at level 0, and later SWD writes work
-the same way (no erase of the option bytes needed).
+dumped. At level 0 the meter boots and runs opendm40 normally, and later
+SWD writes need no option-byte step.
 
 None of the boot chain (ROM bootloader, FS-loader) contains the option-byte
 keys or the `FMC_OBCTL0` address, so it neither sets nor checks the read
 protection; the stock application links the GD32 option-byte functions but
-never calls them (checked in the v2.6 image). The protection was set when the
+never calls them (v2.6 image). The protection was set when the
 meter was made, and level 0 changes nothing for the boot chain. Setting it
 back to level 1 the same way (SPC `0xBB`) has not been tried.
 
