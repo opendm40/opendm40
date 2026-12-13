@@ -91,6 +91,7 @@ pub fn compute<S: Src + ?Sized>(d: &S, fs: f32, sc: &Scope) -> Results {
 /// edge = 3 % of the period at most), else only the frequency and the
 /// period stay (a 600 Hz pulse of 4 stream samples at 20 ms/div read duty
 /// 12.5 % of 6.25 %).
+#[inline(never)] // .cold (link-native.x): peak detect bands only, once per frame
 pub fn peak_timing<S: Src + ?Sized>(d: &S, r: &mut Results, fs: f32) {
     if r.v[0] > 0.26 * fs || peak_unresolved(d) {
         for id in [0, 9, 1, 2, 3, 4, 5, 6, 11, 18, 19] {
@@ -112,6 +113,7 @@ pub const PEAK_MIN_SPP: f32 = 64.0;
 /// A signal below the block rate keeps most pairs narrow: a square's only
 /// wide pairs hold its edges; a sine at a quarter of the record rate has
 /// about a third of its pairs wide.
+#[inline(never)] // .cold (link-native.x), with peak_timing
 pub fn peak_unresolved<S: Src + ?Sized>(d: &S) -> bool {
     let n = d.len();
     if n < 8 {

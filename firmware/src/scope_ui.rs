@@ -825,6 +825,34 @@ pub fn tb_badge(m: &Model) {
 pub fn record_bar_rect(m: &Model) -> Rect {
     if !m.rec { REC_BAR } else { REC_BAR_SRC }
 }
+/// The record bar's text instead of the record line: ROLL or the
+/// generator's frequency, then the Wave view's band (#337: a flat trace of
+/// a signal above it looked like DC) when it fits `w`; beside REC (the short
+/// bar) the band alone.
+#[inline(never)] // .cold (link-native.x): on a change of the bar only
+fn bar_text(b: &mut Buf, m: &Model, running: bool, w: i16) {
+    if m.roll {
+        b.push("ROLL");
+    } else if m.gen_hz > 0.0 {
+        b.push("G ");
+        fmt_hz(b, m.gen_hz);
+    }
+    let mut t = Buf::new();
+    if running && m.band.0 > 0 {
+        t.push(if m.band.1 { "PK " } else { "BW " });
+        fmt_hz(&mut t, m.band.0 as f32);
+    }
+    if !t.as_str().is_empty() {
+        let sep = if b.as_str().is_empty() { "" } else { "  " };
+        let tw = sf::text_width(sf::SC_F12, b.as_str(), 0) + sf::text_width(sf::SC_F12, sep, 0) + sf::text_width(sf::SC_F12, t.as_str(), 0);
+        if tw <= w - 10 {
+            b.push(sep).push(t.as_str());
+        } else if !m.roll {
+            *b = t;
+        }
+    }
+}
+
 
 pub fn record_bar(m: &Model) {
     let r = record_bar_rect(m);
@@ -834,32 +862,8 @@ pub fn record_bar(m: &Model) {
     let running = m.status != ST_STOP;
     let mut b = Buf::new();
     let (txt, line, lb, rb);
-    // The Wave view's band (#337): a flat trace of a signal above it
-    // looked like DC.
-    let band = |b: &mut Buf| {
-        if running && m.band.0 > 0 {
-            b.push(if m.band.1 { "PK " } else { "BW " });
-            fmt_hz(b, m.band.0 as f32);
-        }
-    };
     if m.roll || (running && (m.gen_hz > 0.0 || m.band.0 > 0)) {
-        if m.roll {
-            b.push("ROLL");
-        } else if m.gen_hz > 0.0 {
-            b.push("G ");
-            fmt_hz(&mut b, m.gen_hz);
-        }
-        let mut t = Buf::new();
-        band(&mut t);
-        if !t.as_str().is_empty() {
-            let sep = if b.as_str().is_empty() { "" } else { "  " };
-            let w = sf::text_width(sf::SC_F12, b.as_str(), 0) + sf::text_width(sf::SC_F12, sep, 0) + sf::text_width(sf::SC_F12, t.as_str(), 0);
-            if w <= inner.w - 10 {
-                b.push(sep).push(t.as_str());
-            } else if !m.roll {
-                b = t; // the short bar beside REC: the band wins
-            }
-        }
+        bar_text(&mut b, m, running, inner.w);
         txt = Ink::new(sf::SC_F12, inner, b.as_str(), 8, 0);
         (line, lb, rb) = (None, Ink::none(), Ink::none());
     } else {
