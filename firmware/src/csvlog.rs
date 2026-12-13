@@ -1597,8 +1597,8 @@ pub fn delete_on(disk: &mut dyn BlockDevice, name: &[u8; 11]) -> Result<(), GErr
     Err(GErr::NotFound)
 }
 
-/// `delete_on` in one directory (`v`'s view).
-fn delete_in(disk: &mut dyn BlockDevice, v: &Vol, name: &[u8; 11], buf: &mut [u8; BLK], fat1: &mut [u8; BLK], tmp: &mut [u8; BLK]) -> Result<(), GErr> {
+/// `delete_on` in one directory (`v`'s view); upload.rs: SPLASH.BMP.
+pub(crate) fn delete_in(disk: &mut dyn BlockDevice, v: &Vol, name: &[u8; 11], buf: &mut [u8; BLK], fat1: &mut [u8; BLK], tmp: &mut [u8; BLK]) -> Result<(), GErr> {
     // Find the entry; remember the live LFN run just before it (global indexes).
     let mut run = [0u32; 20];
     let mut nrun = 0usize;

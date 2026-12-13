@@ -794,7 +794,8 @@ pub enum Dbg {
     #[cfg_attr(not(feature = "dbg-dev"), allow(dead_code))]
     CapDisEnd(Option<u32>),
     /// Firmware update file upload (upload.rs): 0 BEGin size,crc32 | 1
-    /// END? | 2 ABORt | 3 DBG:UPLoad? (DATA bypasses the parser, main.rs).
+    /// END? | 2 ABORt | 3 DBG:UPLoad? | 4 SPLash size,crc32 (SPLASH.BMP)
+    /// (DATA bypasses the parser, main.rs).
     Upload(u8, u32, u32),
     /// DBG:IDLE <ms> (Some: the idle shutdown time for a test, 0 = the
     /// setting) / DBG:IDLE? (None: idle times, App::dbg_idle).
@@ -2605,6 +2606,8 @@ impl Scpi {
                                 Dbg::Upload(3, 0, 0)
                             } else if kw(op, "BEGin") {
                                 Dbg::Upload(0, v[0], v[1])
+                            } else if kw(op, "SPLash") {
+                                Dbg::Upload(4, v[0], v[1])
                             } else if kw(op, "END") && query {
                                 Dbg::Upload(1, 0, 0)
                             } else if kw(op, "ABORt") {

@@ -753,6 +753,54 @@ fn blend(fg: Color, bg: Color, a: u8) -> Color {
     (mix(11, 0x1F) | mix(5, 0x3F) | mix(0, 0x1F)) as Color
 }
 
+/// A text with no background, blended row by row over pixels the caller
+/// holds (the boot splash over its SPLASH.BMP image, native.rs splash):
+/// `new` lays it out in `r` as `label` does, `row` then puts its ink on
+/// screen row y of a buffer of the screen's columns, rows top to bottom.
+/// Region C (`.text.splash_cold`): boot only.
+pub struct Over {
+    pl: [Option<Placed>; MAXG],
+    n: usize,
+    r: Rect,
+    fg: Color,
+}
+
+impl Over {
+    #[cfg_attr(target_os = "none", link_section = ".text.splash_cold")]
+    pub fn new(font: Font, r: Rect, text: &str, fg: Color, align: u8, spacing: i8) -> Over {
+        let mut pl: [Option<Placed>; MAXG] = [const { None }; MAXG];
+        let n = layout(font, r, text, align, spacing, &mut pl);
+        Over { pl, n, r, fg }
+    }
+
+    /// The ink of screen row `y` blended into `row` (screen columns from 0),
+    /// inside `r` only.
+    #[cfg_attr(target_os = "none", link_section = ".text.splash_cold")]
+    pub fn row(&mut self, y: i16, row: &mut [Color]) {
+        if y < self.r.y || y >= self.r.y + self.r.h {
+            return;
+        }
+        let x0 = self.r.x.max(0);
+        let x1 = (self.r.x + self.r.w).min(row.len() as i16);
+        let mut buf = [0u8; MAXW];
+        for p in self.pl[..self.n].iter_mut().flatten() {
+            if y < p.y || y - p.y >= p.g.h as i16 {
+                continue;
+            }
+            p.g.row(&mut p.cur, (y - p.y) as u32, &mut buf);
+            for gx in 0..(p.g.w as i16 + p.twin).max(0) {
+                let x = p.x + gx;
+                if x >= x0 && x < x1 {
+                    let a = twin_buf(&buf, p.g.w, p.twin, gx as usize);
+                    if a != 0 {
+                        row[x as usize] = blend(self.fg, row[x as usize], a);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Draw `text` in `r` (background `bg` fills the whole rect, so a redraw
 /// replaces the old text without flicker).
 pub fn label(font: Font, r: Rect, text: &str, fg: Color, bg: Color, align: u8, spacing: i8) {

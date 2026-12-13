@@ -2398,6 +2398,35 @@ To open it: main menu, **Gallery: screenshots and logs** (the top tile).
 
 The gallery also shows the screenshots made by the stock firmware.
 
+### Your own start-up picture
+
+The start-up screen ("opendm40", the version, **Loading...** and the
+progress bar) can show a picture of your own behind it. The text and the
+bar then sit in a dark box over the picture.
+
+The picture is the file `SPLASH.BMP` in the top folder of the meter's
+internal disk. The USB disk does not take it by copying, so send it over
+USB with [dm40dbg.py](../../firmware/tools/dm40dbg.py) (Linux,
+[access without root](#access-without-root) set up):
+
+```
+python3 firmware/tools/dm40dbg.py splash photo.jpg
+```
+
+Any picture format works (JPEG, PNG, WebP, ...; Python with Pillow). The
+tool scales the picture to fill 480 × 320 and cuts off what is left over
+at the edges. The picture shows from the next start; a start takes about
+0.4 s longer.
+
+- `python3 firmware/tools/dm40dbg.py splash --remove` deletes it: the plain
+  start-up screen again.
+- `python3 firmware/tools/dm40dbg.py splash photo.jpg --save SPLASH.BMP`
+  only writes the BMP, to look at it first.
+
+The meter shows a `SPLASH.BMP` of exactly 480 × 320 pixels, 16, 24 or
+32 bits per pixel, or 1 or 4 bits with a palette (not RLE-compressed).
+Any other file: the plain start-up screen.
+
 ## Settings
 
 To open: main menu, **Settings**. The tabs on the left are the sections;

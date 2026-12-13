@@ -1767,6 +1767,23 @@ Windows 和 macOS：未测试。
 
 图库也显示原厂固件的截图。
 
+### 自定义启动图片
+
+启动画面（"opendm40"、版本号、**Loading...** 和进度条）可以在背后显示一张你自己的图片。文字和进度条随后位于图片上的一个深色框中。
+
+图片是表内部磁盘顶层文件夹中的文件 `SPLASH.BMP`。U 盘不接受复制进去的这个文件，因此请用 [dm40dbg.py](../../firmware/tools/dm40dbg.py) 通过 USB 发送（Linux，已设置[免 root 访问](#免-root-访问)）：
+
+```
+python3 firmware/tools/dm40dbg.py splash photo.jpg
+```
+
+任何图片格式都可以（JPEG、PNG、WebP 等；需要带 Pillow 的 Python）。工具把图片缩放到铺满 480 × 320，并裁掉边缘多出的部分。图片从下一次启动起显示；启动时间约长 0.4 s。
+
+- `python3 firmware/tools/dm40dbg.py splash --remove` 删除图片：恢复普通启动画面。
+- `python3 firmware/tools/dm40dbg.py splash photo.jpg --save SPLASH.BMP` 只写出 BMP 文件，便于先查看。
+
+表显示的 `SPLASH.BMP` 必须正好是 480 × 320 像素，每像素 16、24 或 32 位，或带调色板的 1 或 4 位（不能 RLE 压缩）。其他文件：显示普通启动画面。
+
 ## 设置
 
 打开方法：主菜单，**Settings**。左侧的标签页是各个部分；点击显示其中的行。点数值切换到下一个值（名称不响应）；带 **-** / **+** 的行按步长更改，带 **>** 的行点任意位置都会打开一个页面。标题栏的 **< Back** 或 **MENU** 回到主菜单。

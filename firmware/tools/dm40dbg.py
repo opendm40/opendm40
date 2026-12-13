@@ -26,6 +26,13 @@
                                          (DBG:UPLOAD, src/upload.rs; the USB
                                          disk is read-only); every other
                                          dm40*.bin there is deleted first
+    dm40dbg.py splash IMAGE | --remove   NATIVE: IMAGE (any format Pillow reads)
+                                         cut to 480 x 320 and written as
+                                         SPLASH.BMP (16 bpp) into the SPI disk's
+                                         root: the boot splash's background
+                                         (src/splash.rs; DBG:UPLOAD:SPLASH).
+                                         --remove deletes it. --save FILE: the
+                                         BMP to FILE, no upload
     dm40dbg.py update [--wait S] [--expect FILE]
                                          NATIVE: DBG:UPDATE = zero the loader
                                          marker + reset; the vendor loader then
@@ -491,22 +498,58 @@ def syst_err(ln):
     return r.decode(errors='replace').strip() if r else err
 
 
-def cmd_upload(ln, path, quiet=False):
+def splash_bmp(path):
+    """Image file -> SPLASH.BMP bytes: scaled to cover 480 x 320 and cut to
+    it (centred), RGB565 BI_BITFIELDS, bottom-up (src/splash.rs reads any
+    480 x 320 BMP gallery.rs reads, except RLE4)."""
+    from PIL import Image, ImageOps
+    im = ImageOps.fit(Image.open(path).convert('RGB'), (W, H), Image.LANCZOS)
+    px = im.tobytes()
+    rows = []
+    for y in range(H - 1, -1, -1):
+        r = px[3 * W * y:3 * W * (y + 1)]
+        rows.append(b''.join(struct.pack('<H', (r[i] & 0xF8) << 8 | (r[i + 1] & 0xFC) << 3 | r[i + 2] >> 3)
+                             for i in range(0, 3 * W, 3)))
+    data = b''.join(rows)
+    off = 14 + 40 + 12
+    return (b'BM' + struct.pack('<IHHI', off + len(data), 0, 0, off)
+            + struct.pack('<IiiHHIIiiII', 40, W, H, 1, 16, 3, len(data), 2835, 2835, 0, 0)
+            + struct.pack('<III', 0xF800, 0x07E0, 0x001F) + data)
+
+
+def cmd_splash(ln, path, data):
+    """DBG:UPLOAD:SPLASH: `data` (splash_bmp of `path`) as SPLASH.BMP,
+    path None = delete it."""
+    if path is None:
+        ln.write('DBG:UPLOAD:SPLASH 0,0')
+        e = syst_err(ln)
+        if not e.startswith('0,'):
+            sys.exit('DBG:UPLOAD:SPLASH failed: the meter reports SCPI error %s' % e)
+        print('SPLASH.BMP deleted: the next start shows the plain splash')
+        return 0
+    return cmd_upload(ln, path, data=data, begin='SPLASH', name='SPLASH.BMP')
+
+
+def cmd_upload(ln, path, quiet=False, data=None, begin='BEGIN', name='DM40FW.BIN'):
     """DBG:UPLOAD BEGIN / DATA (raw binary, 232 bytes a message) / END?:
-    `path` becomes DM40FW.BIN in the SPI disk's root (src/upload.rs)."""
-    data = open(path, 'rb').read()
+    `path` becomes DM40FW.BIN in the SPI disk's root (src/upload.rs);
+    `begin` SPLASH: `data` becomes SPLASH.BMP."""
+    if data is None:
+        data = open(path, 'rb').read()
     crc = zlib.crc32(data)
     stale = ln.fresh()
     if stale:
         print('dm40: %d error(s) an earlier client left in the meter\'s queue (cleared, not from this upload): %s'
               % (len(stale), '; '.join(stale)), file=sys.stderr)
-    ln.write('DBG:UPLOAD:BEGIN %d,%d' % (len(data), crc))
+    ln.write('DBG:UPLOAD:%s %d,%d' % (begin, len(data), crc))
     e = syst_err(ln)
     if not e.startswith('0,'):
         hint = ''
         if 'Undefined header' in e and ln.try_query('DBG:UPLOAD?')[0] is None:
             hint = ' (DBG:UPLOAD? does not answer either: a firmware without DBG:UPLOAD?)'
-        sys.exit('DBG:UPLOAD:BEGIN failed: the meter reports SCPI error %s%s' % (e, hint))
+        elif 'Undefined header' in e and begin != 'BEGIN':
+            hint = ' (a firmware without DBG:UPLOAD:%s)' % begin
+        sys.exit('DBG:UPLOAD:%s failed: the meter reports SCPI error %s%s' % (begin, e, hint))
     t0 = time.time()
     for i, off in enumerate(range(0, len(data), UPLOAD_CHUNK)):
         ln.write_raw(b'DBG:UPLOAD:DATA %d,' % off + data[off:off + UPLOAD_CHUNK])
@@ -523,7 +566,7 @@ def cmd_upload(ln, path, quiet=False):
     got = r.decode(errors='replace').strip() if r else None
     if got != want:
         sys.exit('DBG:UPLOAD:END? failed: %s (want %s)' % (got or 'the meter reports %s' % err, want))
-    print('uploaded %s: %d bytes, CRC-32 %08x, as DM40FW.BIN in %.1f s' % (path, len(data), crc, time.time() - t0))
+    print('uploaded %s: %d bytes, CRC-32 %08x, as %s in %.1f s' % (path, len(data), crc, name, time.time() - t0))
     return 0
 
 
@@ -636,6 +679,12 @@ def main():
     p = sub.add_parser('upload', help='NATIVE: write an update file as DM40FW.BIN into the SPI '
                        'root over USBTMC (DBG:UPLOAD)')
     p.add_argument('file')
+    p = sub.add_parser('splash', help='NATIVE: an image as the boot splash\'s background '
+                       '(SPLASH.BMP in the SPI root, 480 x 320) over USBTMC (DBG:UPLOAD:SPLASH)')
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument('image', nargs='?', help='any image Pillow reads; scaled and cut to 480 x 320')
+    g.add_argument('--remove', action='store_true', help='delete SPLASH.BMP (the plain splash again)')
+    p.add_argument('--save', metavar='FILE', help='write the BMP to FILE only (no meter needed)')
     p = sub.add_parser('update', help='NATIVE: DBG:UPDATE (zero the loader marker + reset; the '
                        'loader installs the dm40*.bin staged on the SPI disk)')
     p.add_argument('--wait', type=int, default=0, metavar='S',
@@ -653,6 +702,19 @@ def main():
 
     if a.cmd == 'image':
         sys.exit(0 if print_image(a.file) else 1)
+    splash_data = None
+    if a.cmd == 'splash' and a.image is not None:
+        # The picture first: a missing / unreadable file fails before the meter is asked.
+        try:
+            splash_data = splash_bmp(a.image)
+        except (OSError, ValueError) as e:
+            sys.exit('%s: %s' % (a.image, e))
+    if a.cmd == 'splash' and a.save:
+        if splash_data is None:
+            sys.exit('--save needs an image')
+        open(a.save, 'wb').write(splash_data)
+        print('saved %s (480 x 320, 16 bpp)' % a.save)
+        sys.exit(0)
     if a.cmd == 'upload' and image_info(a.file)['problems']:
         print_image(a.file)
         sys.exit(1)
@@ -717,6 +779,8 @@ def main():
         sys.exit(3 if ok is False else 0)
     elif a.cmd == 'upload':
         sys.exit(cmd_upload(ln, a.file))
+    elif a.cmd == 'splash':
+        sys.exit(cmd_splash(ln, None if a.remove else a.image, splash_data))
     elif a.cmd == 'update':
         sys.exit(cmd_update(ln, a.wait, a.expect))
     elif a.cmd == 'release':

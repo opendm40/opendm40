@@ -151,6 +151,9 @@ SECTIONS
          * log_on_check), and every other stream start (Wave view, inrush,
          * the fast logger's page) leaves View::Decode first. */
         *(.text.log_cold*);
+        /* stockfont::Over (text over the boot splash's SPLASH.BMP; splash.rs
+         * itself is a native.rs submodule): boot only. */
+        *(.text.splash_cold*);
         *(.text.*8opendm408scope_ui3log12panel_button*);
         *(.text.*8opendm408scope_ui3log9panel_hit*);
         /* The scope page's press decision: once per touch-down (sp_select,
@@ -334,6 +337,9 @@ SECTIONS
         *(.text.*8opendm406csvlog6delete*);
         /* ... their disk bodies (the `_on` variants and their closures). */
         *(.text.*8opendm406csvlog9delete_on*);
+        /* delete_on's per-directory body, out of line since upload.rs
+         * (DBG:UPLoad:SPLash) deletes SPLASH.BMP with it too. */
+        *(.text.*8opendm406csvlog9delete_in*);
         /* Tap / page-only code that sat inlined in hot callers (region B
          * audit 2026-10-22 #2): the temperature page's draw / key helper
          * (App::with_temp_page), the scope's Save CSV

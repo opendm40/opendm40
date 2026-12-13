@@ -748,6 +748,18 @@ for k in $(seq 0 $((NWU - 1))); do
     fi
 done
 echo "ok: $NWU cut points of an upload: fsck at worst lost clusters / FAT 1 ahead, DM40FW.BIN only ever complete"
+echo "=== upload: SPLASH.BMP (DBG:UPLoad:SPLash, the boot splash's background)"
+cp $W/upbase.img $W/u.img
+head -c 307266 /dev/urandom > $W/sp1.bin
+head -c 230000 /dev/urandom > $W/sp2.bin
+"$W/t" $W/u.img upload $W/sp1.bin splash | grep -q "upload Ok((307266, " && mcopy -n -i $W/u.img ::SPLASH.BMP - | cmp -s - $W/sp1.bin && echo "ok: SPLASH.BMP byte-identical (no update header needed)" || { echo "FAIL at line $LINENO"; exit 1; }
+[ "$(mdir -b -i $W/u.img :: | grep -ciE '/dm40[^/]*\.bin$')" = "$(mdir -b -i $W/upbase.img :: | grep -ciE '/dm40[^/]*\.bin$')" ] && echo "ok: the dm40*.bin stay" || { echo "FAIL at line $LINENO"; exit 1; }
+fsckok $W/u.img
+"$W/t" $W/u.img upload $W/sp2.bin splash | grep -q "upload Ok((230000, " && mcopy -n -i $W/u.img ::SPLASH.BMP - | cmp -s - $W/sp2.bin && [ "$(mdir -b -i $W/u.img :: | grep -ci '/splash\.bmp$')" = 1 ] && echo "ok: a second upload replaces it (one SPLASH.BMP)" || { echo "FAIL at line $LINENO"; exit 1; }
+fsckok $W/u.img
+"$W/t" $W/u.img upload - splash | grep -q "upload Ok((0, 0))" && ! mdir -i $W/u.img ::SPLASH.BMP >/dev/null 2>&1 && echo "ok: size 0 deletes it" || { echo "FAIL at line $LINENO"; exit 1; }
+fsckok $W/u.img
+"$W/t" $W/u.img upload - splash | grep -q "upload Ok((0, 0))" && echo "ok: size 0 without a file: nothing to do" || { echo "FAIL at line $LINENO"; exit 1; }
 
 IMG7=$W/disk7.img
 mkimg $IMG7

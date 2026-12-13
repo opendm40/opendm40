@@ -20,6 +20,12 @@
 //!   DBG:UPLoad:END?                   -> <size>,<crc32> once the file is
 //!                                     complete, verified and in the root;
 //!   DBG:UPLoad:ABORt, DBG:UPLoad?     -> <state 0 idle 1 active>,<received>,<size>.
+//!   DBG:UPLoad:SPLash <size>,<crc32>  as BEGin, for the boot splash's
+//!                                     background (native.rs splash): the
+//!                                     file becomes SPLASH.BMP (no update
+//!                                     header check, the dm40*.bin stay; an
+//!                                     old SPLASH.BMP is deleted first);
+//!                                     size 0 only deletes it (no upload).
 //! Errors go to SYST:ERR? (the upload is then aborted; the first error
 //! is kept: later DATA is dropped silently, END? reports it).
 //!
@@ -50,6 +56,8 @@ pub const MAX: u32 = 12 + calbackup::FW_MAX_BODY as u32;
 /// Clusters of the largest file (4 KiB clusters).
 const MAXCL: usize = (MAX as usize).div_ceil(BLK);
 pub const NAME: [u8; 11] = *b"DM40FW  BIN";
+/// DBG:UPLoad:SPLash's file (splash.rs reads it).
+pub const SPLASH: [u8; 11] = *b"SPLASH  BMP";
 /// An active upload without DATA for this long is dropped.
 pub const TIMEOUT_MS: u64 = 30_000;
 /// Directory date 2026-10-13 (no RTC), as the other writers.
@@ -76,12 +84,14 @@ struct Up {
     /// dropped silently and END? reports this one, so SYST:ERR? shows the
     /// cause, not a "not started" of the next chunk.
     err: Option<&'static str>,
+    /// DBG:UPLoad:SPLash: the file is SPLASH.BMP, not an update file.
+    splash: bool,
 }
 
 // Backup SRAM (.bkp_bss, link-native.x; CPU only, zeroed at reset;
 // docs/native-boot.md "Extra RAM areas").
 #[cfg_attr(target_os = "none", link_section = ".bkp_bss")]
-static mut UP: Up = Up { active: false, size: 0, crc: 0, got: 0, run: 0, cl: [0; MAXCL], ncl: 0, hint: 0, blocks: 0, fill: 0, t_last: 0, err: None };
+static mut UP: Up = Up { active: false, size: 0, crc: 0, got: 0, run: 0, cl: [0; MAXCL], ncl: 0, hint: 0, blocks: 0, fill: 0, t_last: 0, err: None, splash: false };
 /// The device's own SpiFlash handle (as screenshot.rs).
 #[cfg(target_os = "none")]
 static mut DISK: Option<crate::spiflash::SpiFlash> = None;
@@ -167,28 +177,41 @@ const E_IO: &str = "Mass storage error";
 /// DBG:UPLoad:BEGin on the device's SPI flash.
 #[cfg(target_os = "none")]
 #[inline(never)] // .cold (link-native.x): not inlined into the hot caller
-pub fn begin(size: u32, crc: u32, now_ms: u64) -> R<()> {
-    begin_on(disk(), size, crc, now_ms)
+pub fn begin(size: u32, crc: u32, now_ms: u64, splash: bool) -> R<()> {
+    begin_on(disk(), size, crc, now_ms, splash)
 }
 
-pub fn begin_on(dev: &mut dyn BlockDevice, size: u32, crc: u32, now_ms: u64) -> R<()> {
+/// BEGin (`splash` false) or SPLash (true; size 0 = delete only).
+pub fn begin_on(dev: &mut dyn BlockDevice, size: u32, crc: u32, now_ms: u64, splash: bool) -> R<()> {
     abort();
     if crate::screenshot::busy() || crate::csvlog::writing() || staging() || crate::fastlog::holds_disk() {
         return Err("Mass storage busy");
     }
-    if !(128..=MAX).contains(&size) {
+    if !(if splash { 0..=MAX } else { 128..=MAX }).contains(&size) {
         return Err("Illegal parameter value");
     }
     if !dev.present() || dev.block_size() as usize != BLK {
         return Err(E_IO);
     }
-    let [buf, tmp, _] = diskbuf::blocks();
-    if fatren::delete_updates(dev, buf, tmp).is_none() {
+    let [buf, tmp, fat1] = diskbuf::blocks();
+    if splash {
+        if !dev.read_block(0, buf) {
+            return Err(E_IO);
+        }
+        let v = parse_bpb(&buf[..], dev.block_count()).ok_or(E_IO)?;
+        match crate::csvlog::delete_in(dev, &v, &SPLASH, buf, fat1, tmp) {
+            Ok(()) | Err(crate::csvlog::GErr::NotFound) => {}
+            Err(_) => return Err(E_IO),
+        }
+        if size == 0 {
+            return Ok(());
+        }
+    } else if fatren::delete_updates(dev, buf, tmp).is_none() {
         return Err(E_IO);
     }
     #[cfg(feature = "vdisk")]
     crate::dlog::set_stale(); // SPIFLASH.BIN changes (no generated file does)
-    *up() = Up { active: true, size, crc, got: 0, run: !0, cl: [0; MAXCL], ncl: 0, hint: 2, blocks: 0, fill: 0, t_last: now_ms, err: None };
+    *up() = Up { active: true, size, crc, got: 0, run: !0, cl: [0; MAXCL], ncl: 0, hint: 2, blocks: 0, fill: 0, t_last: now_ms, err: None, splash };
     Ok(())
 }
 
@@ -333,7 +356,7 @@ fn end_inner(dev: &mut dyn BlockDevice) -> R<(u32, u32)> {
         if !dev.read_block(lba, buf) {
             return Err(E_IO);
         }
-        if b == 0 {
+        if b == 0 && !u.splash {
             hdr = fatren::header_of(&buf[..]);
             if !fatren::header_valid(&hdr) {
                 return Err("Not an update file");
@@ -345,9 +368,11 @@ fn end_inner(dev: &mut dyn BlockDevice) -> R<(u32, u32)> {
     if !c != u.crc {
         return Err("Verify failed");
     }
-    link_and_enter(dev, &v, &u.cl[..u.ncl], u.size, &NAME, 0x20)?;
+    link_and_enter(dev, &v, &u.cl[..u.ncl], u.size, if u.splash { &SPLASH } else { &NAME }, 0x20)?;
     #[cfg(target_os = "none")]
-    crate::boot::note_update(&hdr);
+    if !u.splash {
+        crate::boot::note_update(&hdr);
+    }
     #[cfg(feature = "vdisk")]
     crate::dlog::set_stale();
     Ok((u.size, u.crc))

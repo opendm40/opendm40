@@ -872,6 +872,7 @@ unless shown otherwise.
 | `DBG:UPLoad:END?` | | `<size>,<crc32>` when the file is complete and checked | USB |
 | `DBG:UPLoad:ABORt` | | Cancels the upload. | USB |
 | `DBG:UPLoad?` | | `<active 1/0>,<received>,<size>` | USB |
+| `DBG:UPLoad:SPLash` | `<size>,<crc32>` (decimal) | As `BEGin`, for the start-up picture: the file becomes `SPLASH.BMP` (no update file check); `0,0` only deletes it. | USB |
 | `DBG:UPDATE` | | Makes the vendor loader install the uploaded file: the meter restarts. | USB |
 | `DBG:LOADER` | | Restarts into the vendor loader's update screen; the installed firmware stays. | USB |
 | `DBG:RECOVER` | | Same as `DBG:LOADER`. | USB |
@@ -881,7 +882,8 @@ unless shown otherwise.
 - `DBG:UPLOAD:DATA` must be written exactly so, in capitals, followed by one
   space; the bytes after the comma are binary and run to the end of the USB
   message. The offset is the number of bytes sent so far.
-  `firmware/tools/dm40dbg.py upload` and `update` do the whole sequence.
+  `firmware/tools/dm40dbg.py upload` and `update` do the whole sequence,
+  `dm40dbg.py splash` the one for `SPLASH.BMP`.
 - `DBG:UPDATE`: the vendor loader installs the staged file; without one it
   stays on its update screen with its own USB disk until a firmware file is
   copied there.
