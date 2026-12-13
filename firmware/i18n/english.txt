@@ -178,6 +178,10 @@ AUTO: no signal found
 AVG
 Aborted
 Alientek
+Alientek DM40?
+Alientek DM40A
+Alientek DM40B
+Alientek DM40C
 Armed: 
 Arming ...
 At load

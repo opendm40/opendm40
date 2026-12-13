@@ -220,7 +220,6 @@ macro_rules! tr {
     ("Upper") => { "Haut" };
     ("Upper = reading") => { "Haut = mesure" };
     ("Upper limit") => { "Limite haute" };
-    ("Vendor") => { "Fabricant" };
     ("Vol") => { "Tens" };
     ("Voltage Settings") => { "R\u{1}glages tension" };
     ("Voltage on V jack, no current") => { "Tension sur V, sans courant" };
@@ -457,7 +456,6 @@ pub const PAIRS: &[(&str, &str)] = &[
     ("Upper", "Haut"),
     ("Upper = reading", "Haut = mesure"),
     ("Upper limit", "Limite haute"),
-    ("Vendor", "Fabricant"),
     ("Vol", "Tens"),
     ("Voltage Settings", "R\u{1}glages tension"),
     ("Voltage on V jack, no current", "Tension sur V, sans courant"),

@@ -241,8 +241,7 @@ pub fn run(out: &str) -> usize {
     let mut fwb = [0u8; 48];
     let ver = ui::device_software(&mut fwb);
     ui::device_page(&[
-        (crate::tr!("Vendor"), "Alientek"),
-        (crate::tr!("Model"), "DM40A"),
+        (crate::tr!("Model"), "Alientek DM40A"),
         (crate::tr!("SN"), "12345678"),
         (crate::tr!("Bootloader"), "V4.0"),
         (crate::tr!("Software"), ver),

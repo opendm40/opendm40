@@ -2496,8 +2496,7 @@ goes back to the main menu.
 
 | Line | Content |
 |---|---|
-| Vendor | Alientek |
-| Model | DM40A, DM40B or DM40C (from the meter's calibration data) |
+| Model | Alientek DM40A, DM40B or DM40C (from the meter's calibration data) |
 | SN | The factory serial number, as on the stock Device page |
 | Bootloader | The version of the Alientek bootloader |
 | Software | The opendm40 version |

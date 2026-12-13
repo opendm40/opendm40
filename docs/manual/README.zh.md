@@ -1861,8 +1861,7 @@ Windows 和 macOS：未测试。
 
 | 行 | 内容 |
 |---|---|
-| Vendor | Alientek |
-| Model | DM40A、DM40B 或 DM40C（来自表的校准数据） |
+| Model | Alientek DM40A、DM40B 或 DM40C（来自表的校准数据） |
 | SN | 工厂序列号，与原厂 Device 页相同 |
 | Bootloader | Alientek bootloader 的版本 |
 | Software | opendm40 版本 |
