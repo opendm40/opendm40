@@ -702,7 +702,9 @@ sections by commit ("f80524f", "d8e249d", "519fb8a", "469f354", "6bc494a",
 ## Generator
 
 - DAC path: DAC channel 1 (`DAC_OUT0`) on PA4, paced by TIM6 TRGO,
-  DMA0 stream 5. Up to 10 MS/s. Output 0..3 V unipolar (DAC
+  DMA0 stream 5. Up to 6.67 MS/s: at 10 MS/s (the stock's rate) the DAC's
+  DMA underruns while the AD2 stream runs ([genplan.rs](../firmware/src/genplan.rs)).
+  Output 0..3 V unipolar (DAC
   reference 3.0 V, assumed in code).
 - DAC output buffer (DAC_CR BOFF1), the same split as the stock: on for
   square, off for sine / triangle / ramp

@@ -9,6 +9,8 @@ section named after the tag as the release notes; how to cut a release:
 
 - **Scope: wide graph.** A swipe right on the right panel hides it; the graph and the measurement row take the whole width, with a 5th measurement (MF > Measure takes five). A swipe left from the right edge brings the panel back ([manual](docs/manual/README.md#the-scope-page)).
 - **USB disk: `DEBUG/MCUFLASH.BIN`**, a raw copy of the meter's whole 1 MB program memory (bootloader, update loader, calibration, firmware), for a repair with a hardware programmer ([manual](docs/manual/README.md#back-up-your-meter)).
+- **Wave view: peak detect from 5 ms/div.** A signal above the timebase's band (5 kHz at 20 ms/div) showed as a flat line at its mean, like DC; now it is a filled band from its minimum to its maximum. The bar at the top shows the band (**BW 20.0kHz**, **BW 10.0kHz**, **PK 10.0kHz**) ([manual](docs/manual/README.md#wave-view-the-scope-on-the-multimeter-inputs)).
+- **Generator:** the output no longer stops at one level while the Wave view or the fast logger runs (a 5 kHz square or triangle froze within seconds). The DAC runs at up to 6.67 MS/s instead of 10 MS/s: sine, triangle and ramp frequencies stay as accurate, a square's is up to 0.11 % off (was 0.09 %).
 
 - Continuity and diode: the green band says **BEEP**, not **SHORT**: in continuity it comes on below about 67 Ω, which is not always a short. Ω has no beep and no band.
 

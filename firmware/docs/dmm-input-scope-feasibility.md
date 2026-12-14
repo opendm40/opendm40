@@ -1217,6 +1217,11 @@ R26 transient samples (DMA sessions start after the lock).
   / late / slips 0, CPU 17.6 %, max_isr 5.3 us, max_lat 0.28 us, locked
   -1.7 ppm.
 - The generator stayed on: SOUR:FUNC? SIN, FREQ? 10000, OUTP? 1 after.
+  Its output was not measured, and it was not fine: with the output on the
+  V jack, a DAC at 10 MS/s hits DMA underrun (DAC_SR DMAUDR1) under any AD2
+  stream and the output stops at its last sample (~600 underruns/s at 76.8
+  kS/s). Fixed by the DAC rate cap (6.67 MS/s, genplan.rs `DIV_MIN`) and
+  the stream ISR clearing the flag every tick (gen.rs `fix_underrun`).
 - The scope page cannot check the generator's output on this bench: the
   MCX input is not wired to the generator. The GEN badge reads 10.0 kHz.
 - **BT not exercised here**: the host could not connect to the meter's SPP

@@ -1,7 +1,7 @@
 //! Signal generator (stock/re/analysis/scope_gen_v2_6.h, GENERATOR).
 //!
 //! DAC path: DAC channel 1 on PA4, triggered by TIM6 TRGO at 200 MHz /
-//! ((PSC+1)(ARR+1)) <= 10 MS/s, fed by DMA0 stream 5 (request 7) circularly
+//! ((PSC+1)(ARR+1)) <= 6.67 MS/s (genplan DIV_MIN), fed by DMA0 stream 5 (request 7) circularly
 //! from a wave table of L samples holding K periods. PWM path (square above
 //! 50 kHz): TIM12 CH1 on PB14 (AF9), 200 MHz / (ARR+1), any divisor 20..4000
 //! with adjustable duty (the stock had 7 fixed 50 % steps). PB12 selects the
@@ -154,8 +154,36 @@ fn reads(dac: bool) -> (u32, u32, u32, u32, u32) {
 
 /// `DBG:GENTRIG:STAT?`: phase readings taken, failed (`now` gave None),
 /// the last reading's window and the narrowest window of the last failed
-/// call (DWT cycles; u32::MAX = none).
+/// call (DWT cycles; u32::MAX = none); then `UNDERRUNS`.
 static mut STAT: [u32; 4] = [0, 0, 0, u32::MAX];
+
+/// DAC DMA underruns cleared by `fix_underrun` since boot.
+static UNDERRUNS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// The AD2 stream ISR, every tick (logger.rs `ad2_stream_irq`): a DAC DMA
+/// underrun (DAC_SR DMAUDR1) stops the DAC's DMA requests and the output
+/// stays at its last sample until the flag is cleared. The stream's DMA
+/// frames and SPI2 polling share APB1 with the DAC: at a high DAC rate a
+/// request can miss the next TIM6 trigger (device: a 5 kHz square, 10 MS/s,
+/// froze within seconds of a 76.8 kS/s stream, and within a minute at 6.25
+/// MS/s; 10 MS/s with no stream did not in 30 s). Clearing the flag lets
+/// DMA go on from where it stopped, so the output pauses for at most one
+/// tick (13 us at 76.8 kS/s) instead of until the next OUTP ON.
+#[inline(always)]
+pub fn fix_underrun() {
+    // SAFETY: DAC_SR read; writing 1 clears DMAUDR1 only (rc_w1).
+    unsafe {
+        if r32(DAC_SR) & (1 << 13) != 0 {
+            w32(DAC_SR, 1 << 13);
+            UNDERRUNS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// `DBG:GENTRIG:STAT?`'s fifth field.
+pub fn underruns() -> u32 {
+    UNDERRUNS.load(core::sync::atomic::Ordering::Relaxed)
+}
 
 fn stat(ok: bool, w: u32) {
     // SAFETY: main loop only.
