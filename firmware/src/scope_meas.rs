@@ -63,6 +63,9 @@ fn sqrt(x: f32) -> f32 {
 
 use crate::pack10::Src;
 
+// Region A2 (zero-wait, like B): B is full on the developer build.
+#[inline(never)]
+#[cfg_attr(target_os = "none", link_section = ".text.a2.scope_meas_compute")]
 pub fn compute<S: Src + ?Sized>(d: &S, fs: f32, sc: &Scope) -> Results {
     // Volts are linear in the code: precompute instead of calling the
     // calibrated map per sample (that made a 50k-sample frame take ~100 ms).
