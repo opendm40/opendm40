@@ -63,12 +63,86 @@ fn sqrt(x: f32) -> f32 {
 
 use crate::pack10::Src;
 
+// Region A2 (zero-wait, like B): B is full on the developer build.
+#[inline(never)]
+#[cfg_attr(target_os = "none", link_section = ".text.a2.scope_meas_compute")]
 pub fn compute<S: Src + ?Sized>(d: &S, fs: f32, sc: &Scope) -> Results {
     // Volts are linear in the code: precompute instead of calling the
     // calibrated map per sample (that made a 50k-sample frame take ~100 ms).
     let v_0 = sc.volts(0.0);
     let v_k = sc.volts(1.0) - v_0;
-    compute_codes(d, fs, v_0, v_k)
+    let mut r = compute_codes(d, fs, v_0, v_k);
+    // The frame's own rate, not the timebase now: a stopped peak detect
+    // record zoomed to 1 or 2 ms/div is still min / max pairs.
+    if sc.wave_band().is_some() && fs < crate::scope::WAVE_PEAK_FS as f32 {
+        peak_timing(d, &mut r, fs);
+    }
+    r
+}
+
+/// The Wave view's peak detect record (#337, one min / max pair per block
+/// of stream samples). When most pairs span most of the frame's range the
+/// signal swings within a block: its timing in the record is the pairs'
+/// alternation, not the signal's, and may alias to a plausible value
+/// (a 3.6 kHz sine at 20 ms/div read "Freq: 1.20kHz"); the mean and the RMS
+/// weigh one minimum and one maximum per block, whatever the duty (a 6 %
+/// pulse train read Vavg 50 %). Those items are "--" then; Vpp, Vmax and
+/// Vmin (the envelope's) stay. Below the block rate a pair still holds an
+/// edge as one high and one low sample, and a pulse within one block as one
+/// high sample, so the duty, the widths, Vavg and Vrms are off by up to a
+/// pair per edge: they need PEAK_MIN_SPP record samples per period (2 per
+/// edge = 3 % of the period at most), else only the frequency and the
+/// period stay (a 600 Hz pulse of 4 stream samples at 20 ms/div read duty
+/// 12.5 % of 6.25 %).
+#[inline(never)] // .cold (link-native.x): peak detect bands only, once per frame
+pub fn peak_timing<S: Src + ?Sized>(d: &S, r: &mut Results, fs: f32) {
+    if r.v[0] > 0.26 * fs || peak_unresolved(d) {
+        for id in [0, 9, 1, 2, 3, 4, 5, 6, 11, 18, 19] {
+            r.v[id] = f32::NAN;
+        }
+    } else if r.v[0] * PEAK_MIN_SPP > fs {
+        for id in [1, 2, 3, 4, 5, 6, 11, 18, 19] {
+            r.v[id] = f32::NAN;
+        }
+    }
+}
+
+/// Record samples per period the peak detect record needs for the duty,
+/// the widths, Vavg and Vrms (`peak_timing`).
+pub const PEAK_MIN_SPP: f32 = 64.0;
+
+/// More than half of the pairs span over 60 % of the frame's range, for
+/// either pair alignment (the frame may start on a pair's second sample).
+/// A signal below the block rate keeps most pairs narrow: a square's only
+/// wide pairs hold its edges; a sine at a quarter of the record rate has
+/// about a third of its pairs wide.
+#[inline(never)] // .cold (link-native.x), with peak_timing
+pub fn peak_unresolved<S: Src + ?Sized>(d: &S) -> bool {
+    let n = d.len();
+    if n < 8 {
+        return false;
+    }
+    let (mut lo, mut hi) = (u16::MAX, 0u16);
+    for i in 0..n {
+        let c = d.at(i);
+        lo = lo.min(c);
+        hi = hi.max(c);
+    }
+    let thr = (hi.saturating_sub(lo) as u32 * 3 / 5) as u16;
+    if thr == 0 {
+        return false;
+    }
+    (0..2).any(|o| {
+        let (mut wide, mut pairs) = (0u32, 0u32);
+        let mut i = o;
+        while i + 1 < n {
+            let (a, b) = (d.at(i), d.at(i + 1));
+            wide += (a.abs_diff(b) > thr) as u32;
+            pairs += 1;
+            i += 2;
+        }
+        wide * 2 > pairs
+    })
 }
 
 /// Sum of (v_0 + v_k c)^2 over `n` samples with code sum `s1` and code

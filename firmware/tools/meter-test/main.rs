@@ -59,10 +59,14 @@ mod ad2pll;
 #[path = "../../src/scope_meas.rs"]
 mod scope_meas;
 mod scope {
+    pub const WAVE_PEAK_FS: u32 = 38400;
     pub struct Scope;
     impl Scope {
         pub fn volts(&self, c: f32) -> f32 {
             c
+        }
+        pub fn wave_band(&self) -> Option<(u32, bool)> {
+            None
         }
     }
 }
@@ -88,6 +92,65 @@ mod meas {
         assert!((r.v[0] - 40.0).abs() < 0.2, "Freq {}", r.v[0]);
         assert!((r.v[9] - 0.025).abs() < 1e-4, "Cycl {}", r.v[9]);
         assert!((r.v[1] - 50.0).abs() < 1.0, "duty {}", r.v[1]);
+    }
+
+    // #337: the Wave view's peak detect record at 20 ms/div: 38 400 S/s
+    // stream, one min / max pair per 16 samples (time order), record rate
+    // 4800. `start` offsets the frame by one sample (the other alignment).
+    fn peak(f: impl Fn(f64) -> f64, n: usize, start: usize) -> Vec<u16> {
+        let mut out = Vec::new();
+        for b in 0..(n / 2 + 1) {
+            let blk: Vec<(f64, usize)> = (0..16).map(|k| (f((b * 16 + k) as f64 / 38400.0), k)).collect();
+            let mn = blk.iter().cloned().fold((f64::MAX, 0), |m, x| if x.0 < m.0 { x } else { m });
+            let mx = blk.iter().cloned().fold((f64::MIN, 0), |m, x| if x.0 > m.0 { x } else { m });
+            let (a, c) = if mn.1 <= mx.1 { (mn.0, mx.0) } else { (mx.0, mn.0) };
+            out.push((512.0 + 300.0 * a) as u16);
+            out.push((512.0 + 300.0 * c) as u16);
+        }
+        out[start..start + n].to_vec()
+    }
+
+    fn peak_r(d: &[u16]) -> crate::scope_meas::Results {
+        let mut r = compute_codes(d, 4800.0, 0.0, 0.01);
+        crate::scope_meas::peak_timing(d, &mut r, 4800.0);
+        r
+    }
+
+    #[test]
+    fn peak_detect_timing() {
+        use std::f64::consts::PI;
+        for start in [0, 1] {
+            // Above the block rate: no timing, no mean / RMS; the envelope stays.
+            // 3.6 kHz aliased to "1.20kHz" on the device (below 0.26 x fs).
+            let d = peak(|t| (2.0 * PI * 3600.0 * t).sin(), 960, start);
+            let r = peak_r(&d);
+            assert!(r.v[0].is_nan() && r.v[9].is_nan() && r.v[19].is_nan() && r.v[11].is_nan(), "3.6 kHz: Freq {} Vavg {}", r.v[0], r.v[19]);
+            assert!(r.v[10] > 5.5, "3.6 kHz Vpp {}", r.v[10]);
+            let d = peak(|t| if (t * 5000.0) % 1.0 < 0.5 { 1.0 } else { -1.0 }, 960, start);
+            assert!(peak_r(&d).v[0].is_nan(), "5 kHz square");
+            // A 6 % pulse train at 2.4 kHz: one high sample per block; the
+            // pairs' mean would be 50 % of the amplitude.
+            let d = peak(|t| if (t * 2400.0) % 1.0 < 0.06 { 1.0 } else { -1.0 }, 960, start);
+            let r = peak_r(&d);
+            assert!(r.v[19].is_nan() && r.v[0].is_nan(), "pulse: Vavg {} Freq {}", r.v[19], r.v[0]);
+            // Below it: timing and mean stay.
+            let d = peak(|t| if (t * 50.0) % 1.0 < 0.5 { 1.0 } else { -1.0 }, 960, start);
+            let r = peak_r(&d);
+            assert!((r.v[0] - 50.0).abs() < 0.5 && (r.v[19] - 5.12).abs() < 0.2, "50 Hz square: Freq {} Vavg {}", r.v[0], r.v[19]);
+            // Fewer than PEAK_MIN_SPP record samples per period: the
+            // frequency stays; the duty, Vavg and Vrms of the pairs do not
+            // (a 600 Hz pulse of 4 stream samples read duty 12.5 %).
+            let d = peak(|t| (2.0 * PI * 600.0 * t).sin(), 960, start);
+            let r = peak_r(&d);
+            assert!((r.v[0] - 600.0).abs() < 6.0 && r.v[11].is_nan(), "600 Hz sine: Freq {} Vrms {}", r.v[0], r.v[11]);
+            let d = peak(|t| if (t * 600.0) % 1.0 < 4.0 / 64.0 { 1.0 } else { -1.0 }, 960, start);
+            let r = peak_r(&d);
+            assert!((r.v[0] - 600.0).abs() < 6.0 && r.v[1].is_nan() && r.v[19].is_nan(), "600 Hz pulse: Freq {} duty {} Vavg {}", r.v[0], r.v[1], r.v[19]);
+            // 50 Hz: 96 record samples per period, the duty within 3 %.
+            let d = peak(|t| if (t * 50.0) % 1.0 < 0.1 { 1.0 } else { -1.0 }, 960, start);
+            let r = peak_r(&d);
+            assert!((r.v[1] - 10.0).abs() < 3.2, "50 Hz 10 % pulse: duty {}", r.v[1]);
+        }
     }
 
     /// Triangle (`ramp` false) or rising ramp of codes lo..hi, `f` Hz.
