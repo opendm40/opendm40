@@ -929,7 +929,7 @@ Only in the developer image (`./build.sh --dev`, [firmware/README.md](../../firm
 | `DBG:HWTRIG:STAT?` | | `<hits>,<misses>,<last>,<min>,<max>,<mean>` | USB |
 | `DBG:HWTRIG:STAT:RESET` | | Clears the statistics. | USB |
 | `DBG:GENTRIG:LAG[?]` | ns the generator's output reaches CH1 later than its timers say (GEN trigger and trace; not kept) | `+1.850000E+02` (37 ticks of 5 ns) | USB |
-| `DBG:GENTRIG:STAT?` | | `<readings>,<failed>,<last window>,<failed window>`: the generator phase readings for the GEN trigger and trace (failed = no consistent reading; the windows in CPU cycles: the last reading's, the narrowest try of the last failure) | USB |
+| `DBG:GENTRIG:STAT?` | | `<readings>,<failed>,<last window>,<failed window>,<underruns>`: the generator phase readings for the GEN trigger and trace (failed = no consistent reading; the windows in CPU cycles: the last reading's, the narrowest try of the last failure); underruns = DAC DMA underruns cleared since start-up | USB |
 | `DBG:CH2:LAG[?]` | us the DMM CH2's conversion is older than its stamp (CH2 against CH1; not kept) | `+0.000000E+00` | USB |
 | `DBG:POWer:ROW?` | | Power meter chip row, hex | USB |
 | `DBG:POWer:RAW?` | | Power meter raw sample ring | USB |
