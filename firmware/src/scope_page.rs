@@ -585,6 +585,7 @@ impl App {
             record,
             // Combined view: the strip's GEN badge shows it instead.
             gen_hz: if self.gen.s.on && self.view == View::Scope { self.gen.actual_hz() } else { 0.0 },
+            band: self.scope.wave_band().unwrap_or((0, false)),
             ch1_open: matches!(sp.popup, su::Popup::Ch1(_)),
             // The record shown (in the Wave view the DMM channel's; the CH1
             // block is off there, `su::block_look`).
@@ -1176,8 +1177,11 @@ impl App {
             self.sp_math();
             return;
         }
-        if self.scope.rolling() {
-            // No linear record in roll: no spectrum.
+        // No linear record in roll; a peak detect record (min / max pairs,
+        // not evenly spaced samples: a 3.6 kHz sine at 20 ms/div peaked at
+        // 1.2 kHz): no spectrum.
+        let peak = self.scope.wave_band().is_some() && f.fs < crate::scope::WAVE_PEAK_FS;
+        if self.scope.rolling() || peak {
             if fft().bins > 0 {
                 fft().clear();
                 self.sp_math();

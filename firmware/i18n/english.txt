@@ -194,6 +194,7 @@ BEEP
 BIG
 BMP with 
 BUSY
+BW 
 Band
 Baud:
 Bd 
@@ -397,6 +398,7 @@ PASS
 PAUSE
 PE:
 PF
+PK 
 POW 
 POWER
 PT100

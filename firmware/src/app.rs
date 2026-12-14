@@ -2938,7 +2938,8 @@ impl App {
                 }
                 // No linear record (rolling; a stopped record zoomed out beyond
                 // its length): no measurements, not the last frame's (#128).
-                if !self.meas_res.v[19].is_nan() {
+                // Any item: the peak detect record leaves Vpp without Vavg.
+                if self.meas_res.v.iter().any(|v| !v.is_nan()) {
                     self.meas_res = crate::scope_meas::Results { v: [f32::NAN; 20] };
                     self.cursor_values();
                     self.meas = [f32::NAN; 4];
@@ -4947,6 +4948,8 @@ impl App {
                     }
                     out.put_u32(*v);
                 }
+                out.put_bytes(b",");
+                out.put_u32(crate::gen::underruns());
                 true
             }
             C::DbgGenLag(None) => {

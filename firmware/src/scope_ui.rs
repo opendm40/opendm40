@@ -413,6 +413,9 @@ pub struct Model {
     /// Generator output frequency, shown in the record bar while running
     /// (<= 0: off).
     pub gen_hz: f32,
+    /// The Wave view's band in Hz and whether it is peak detect (#337):
+    /// "BW 20kHz" / "PK 10kHz" in the record bar while running (0: none).
+    pub band: (u32, bool),
     /// CH1 / math label grey (their popup is open).
     pub ch1_open: bool,
     /// CH1 shown (its trace, persistence and level marker; off: the CH1
@@ -557,6 +560,7 @@ impl Model {
         roll: false,
         record: (0.0, 1.0),
         gen_hz: 0.0,
+        band: (0, false),
         ch1_open: false,
         ch1_on: true,
         math_open: false,
@@ -821,6 +825,34 @@ pub fn tb_badge(m: &Model) {
 pub fn record_bar_rect(m: &Model) -> Rect {
     if !m.rec { REC_BAR } else { REC_BAR_SRC }
 }
+/// The record bar's text instead of the record line: ROLL or the
+/// generator's frequency, then the Wave view's band (#337: a flat trace of
+/// a signal above it looked like DC) when it fits `w`; beside REC (the short
+/// bar) the band alone.
+#[inline(never)] // .cold (link-native.x): on a change of the bar only
+fn bar_text(b: &mut Buf, m: &Model, running: bool, w: i16) {
+    if m.roll {
+        b.push("ROLL");
+    } else if m.gen_hz > 0.0 {
+        b.push("G ");
+        fmt_hz(b, m.gen_hz);
+    }
+    let mut t = Buf::new();
+    if running && m.band.0 > 0 {
+        t.push(if m.band.1 { "PK " } else { "BW " });
+        fmt_hz(&mut t, m.band.0 as f32);
+    }
+    if !t.as_str().is_empty() {
+        let sep = if b.as_str().is_empty() { "" } else { "  " };
+        let tw = sf::text_width(sf::SC_F12, b.as_str(), 0) + sf::text_width(sf::SC_F12, sep, 0) + sf::text_width(sf::SC_F12, t.as_str(), 0);
+        if tw <= w - 10 {
+            b.push(sep).push(t.as_str());
+        } else if !m.roll {
+            *b = t;
+        }
+    }
+}
+
 
 pub fn record_bar(m: &Model) {
     let r = record_bar_rect(m);
@@ -830,12 +862,8 @@ pub fn record_bar(m: &Model) {
     let running = m.status != ST_STOP;
     let mut b = Buf::new();
     let (txt, line, lb, rb);
-    if m.roll {
-        txt = Ink::new(sf::SC_F12, inner, "ROLL", 8, 0);
-        (line, lb, rb) = (None, Ink::none(), Ink::none());
-    } else if running && m.gen_hz > 0.0 {
-        b.push("G ");
-        fmt_hz(&mut b, m.gen_hz);
+    if m.roll || (running && (m.gen_hz > 0.0 || m.band.0 > 0)) {
+        bar_text(&mut b, m, running, inner.w);
         txt = Ink::new(sf::SC_F12, inner, b.as_str(), 8, 0);
         (line, lb, rb) = (None, Ink::none(), Ink::none());
     } else {
@@ -2844,7 +2872,7 @@ pub fn update(m: &Model) {
         // The REC blink: its dot alone.
         rec_mark_blink(SRC_BADGE, C_BAR, !m.rec_dim, m.rec_unit);
     }
-    if d(ol.roll != m.roll || ol.record != m.record || ol.status != m.status || ol.gen_hz != m.gen_hz || ol.rec != m.rec) {
+    if d(ol.roll != m.roll || ol.record != m.record || ol.status != m.status || ol.gen_hz != m.gen_hz || ol.band != m.band || ol.rec != m.rec) {
         record_bar(m);
     }
     if d(ol.battery != m.battery || ol.charging != m.charging || ol.bat_low != m.bat_low || icons_dx(&ol) != icons_dx(m)) {
