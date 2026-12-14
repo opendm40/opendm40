@@ -1133,10 +1133,10 @@ impl App {
                 // / version lines. Only the fields opendm40 can actually source are
                 // shown; stock's "Bluetooth Name:%s" is omitted.
                 let model_name = match self.dmm.model() {
-                    0 => "DM40A",
-                    1 => "DM40B",
-                    2 => "DM40C",
-                    _ => "DM40?",
+                    0 => "Alientek DM40A",
+                    1 => "Alientek DM40B",
+                    2 => "Alientek DM40C",
+                    _ => "Alientek DM40?",
                 };
                 // Serial number and bootloader / hardware versions from the stock
                 // boot-data block in internal flash (the versions are the BT cmd-02
@@ -1170,13 +1170,18 @@ impl App {
                     tn += 8;
                 }
                 let mcu = if tn > 0 { core::str::from_utf8(&tb[..tn]).unwrap_or("--") } else { "--" };
+                let mut mb = [0u8; 32];
+                let chip = crate::board::mcu_line(&mut mb);
+                let mut fb = [0u8; 32];
+                let spi = crate::board::spi_flash_line(&mut fb);
                 let lines = [
-                    (crate::tr!("Vendor"), "Alientek"),
                     (crate::tr!("Model"), model_name),
                     (crate::tr!("SN"), sn),
                     (crate::tr!("Bootloader"), bl),
                     (crate::tr!("Software"), fw),
                     (crate::tr!("Hardware"), hw),
+                    ("MCU", chip),
+                    ("SPI flash", spi),
                     ("Board temp", mcu),
                 ];
                 ui::device_page(&lines);

@@ -2504,12 +2504,13 @@ goes back to the main menu.
 
 | Line | Content |
 |---|---|
-| Vendor | Alientek |
-| Model | DM40A, DM40B or DM40C (from the meter's calibration data) |
+| Model | Alientek DM40A, DM40B or DM40C (from the meter's calibration data) |
 | SN | The factory serial number, as on the stock Device page |
 | Bootloader | The version of the Alientek bootloader |
 | Software | The opendm40 version |
 | Hardware | The hardware version |
+| MCU | The MCU's flash and SRAM size, as the chip reports them |
+| SPI flash | The USB disk chip: its name, or its JEDEC ID when the name is not known |
 | Board temp | The temperature of the main chip, as a rough indication |
 
 Tap anywhere to go back to Settings; **MENU** goes to the main menu.

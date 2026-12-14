@@ -175,3 +175,62 @@ pub fn init() -> Before {
 
     Before { lcd_id: id, ..before }
 }
+
+/// The MCU line of the Device page: the flash and SRAM sizes of the memory
+/// density word (0x1FFF7A20: flash KiB in the upper half, SRAM KiB in the
+/// lower), e.g. "Flash 1024K, SRAM 256K".
+#[inline(never)] // .cold (link-native.x): the Device page
+pub fn mcu_line(buf: &mut [u8; 32]) -> &str {
+    // SAFETY: a read-only factory word.
+    let dens = unsafe { r32(0x1FFF_7A20) };
+    let mut n = 0;
+    for (label, v) in [(&b"Flash "[..], dens >> 16), (&b"K, SRAM "[..], dens & 0xFFFF)] {
+        buf[n..n + label.len()].copy_from_slice(label);
+        n += label.len();
+        n += dec(&mut buf[n..], v);
+    }
+    buf[n] = b'K';
+    n += 1;
+    core::str::from_utf8(&buf[..n]).unwrap_or("--")
+}
+
+/// The SPI flash line of the Device page: the JEDEC ID read at start-up
+/// (spiflash.rs) in hex, with the part name for an ID in the table, e.g.
+/// "W25Q128 (EF4018)".
+#[inline(never)] // .cold (link-native.x): the Device page
+pub fn spi_flash_line(buf: &mut [u8; 32]) -> &str {
+    let id = crate::spiflash::jedec_id();
+    let name: &[u8] = match id {
+        0xEF_4018 => b"W25Q128 (",
+        _ => b"ID ",
+    };
+    let mut n = name.len();
+    buf[..n].copy_from_slice(name);
+    for k in (0..6).rev() {
+        buf[n] = b"0123456789ABCDEF"[(id >> (4 * k) & 0xF) as usize];
+        n += 1;
+    }
+    if name[0] != b'I' {
+        buf[n] = b')';
+        n += 1;
+    }
+    core::str::from_utf8(&buf[..n]).unwrap_or("--")
+}
+
+/// `v` in decimal into `buf`; returns the length.
+fn dec(buf: &mut [u8], v: u32) -> usize {
+    let mut d = [0u8; 10];
+    let (mut k, mut x) = (0, v);
+    loop {
+        d[k] = b'0' + (x % 10) as u8;
+        k += 1;
+        x /= 10;
+        if x == 0 {
+            break;
+        }
+    }
+    for i in 0..k {
+        buf[i] = d[k - 1 - i];
+    }
+    k
+}

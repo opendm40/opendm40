@@ -241,12 +241,13 @@ pub fn run(out: &str) -> usize {
     let mut fwb = [0u8; 48];
     let ver = ui::device_software(&mut fwb);
     ui::device_page(&[
-        (crate::tr!("Vendor"), "Alientek"),
-        (crate::tr!("Model"), "DM40A"),
+        (crate::tr!("Model"), "Alientek DM40A"),
         (crate::tr!("SN"), "12345678"),
         (crate::tr!("Bootloader"), "V4.0"),
         (crate::tr!("Software"), ver),
         (crate::tr!("Hardware"), "V1.1"),
+        ("MCU", "Flash 1024K, SRAM 256K"),
+        ("SPI flash", "W25Q128 (EF4018)"),
         ("Board temp", "31.5 C (MCU)"),
     ]);
     ck.check_opts("manual/device", &page, false);

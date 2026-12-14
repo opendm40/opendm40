@@ -7,6 +7,7 @@ section named after the tag as the release notes; how to cut a release:
 
 ## Unreleased
 
+- **Device info:** two more lines: MCU (its flash and SRAM size) and SPI flash (the USB disk chip, by name or JEDEC ID); the vendor is now part of the Model line ([manual](docs/manual/README.md#the-device-page)).
 - **Scope: wide graph.** A swipe right on the right panel hides it; the graph and the measurement row take the whole width, with a 5th measurement (MF > Measure takes five). A swipe left from the right edge brings the panel back ([manual](docs/manual/README.md#the-scope-page)).
 - **USB disk: `DEBUG/MCUFLASH.BIN`**, a raw copy of the meter's whole 1 MB program memory (bootloader, update loader, calibration, firmware), for a repair with a hardware programmer ([manual](docs/manual/README.md#back-up-your-meter)).
 - **Wave view: peak detect from 5 ms/div.** A signal above the timebase's band (5 kHz at 20 ms/div) showed as a flat line at its mean, like DC; now it is a filled band from its minimum to its maximum. The bar at the top shows the band (**BW 20.0kHz**, **BW 10.0kHz**, **PK 10.0kHz**) ([manual](docs/manual/README.md#wave-view-the-scope-on-the-multimeter-inputs)).

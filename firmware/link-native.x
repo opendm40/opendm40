@@ -380,6 +380,8 @@ SECTIONS
         *(.text.*8opendm403app*3App9rec_start*);
         *(.text.*8opendm402ui2pw13settings_page*);
         *(.text.*8opendm402ui11device_page*);
+        *(.text.*8opendm405board8mcu_line*);
+        *(.text.*8opendm405board14spi_flash_line*);
         /* Wave view peak detect (scope_meas.rs): once per frame, slow bands. */
         *(.text.*8opendm4010scope_meas11peak_timing*);
         *(.text.*8opendm4010scope_meas15peak_unresolved*);
