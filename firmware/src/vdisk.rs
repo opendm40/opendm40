@@ -21,7 +21,10 @@
 //!                  loader record); from cluster 8, each contiguous;
 //!   DEBUG/         (cluster 3) SPIFLASH.BIN: the raw 16 MiB of the SPI
 //!                  flash (`fsck.fat -n` / mtools on it show the internal
-//!                  FAT16), read on every access;
+//!                  FAT16), read on every access; MCUFLASH.BIN: the raw
+//!                  1 MiB internal flash from 0x08000000 (the whole of it,
+//!                  for a backup before an SWD mass erase), in the last
+//!                  clusters of the volume (`C_MCU`);
 //!   LOGS/          (cluster 4) LOGnnn.CSV: the CSV generated from each
 //!                  LOGnnn.DLG (dlog.rs `Gen`, the exact text the old CSV
 //!                  writer produced);
@@ -119,6 +122,23 @@ const C_README: u32 = 7;
 const C_FILES: u32 = 8;
 /// DEBUG/SPIFLASH.BIN: the W25Q128, 16 MiB.
 pub const SPI_BYTES: u32 = 16 << 20;
+/// DEBUG/MCUFLASH.BIN: the whole internal flash (density register
+/// 0x1FFF7A20: 1024 KiB), raw, from `MCU_BASE`.
+const MCU_BASE: u32 = 0x0800_0000;
+pub const MCU_BYTES: u32 = 1 << 20;
+/// Its first cluster: the last `MCU_BYTES / CB` clusters of the volume, so
+/// the fixed layout before the dynamic area (`dyn0`, and with it the host
+/// writes captured for the tests) is the same as without it. The dynamic
+/// area ends here.
+const C_MCU: u32 = CLUSTERS + 2 - MCU_BYTES / CB;
+const _: () = assert!(MCU_BYTES % CB == 0);
+/// Its sectors from `SLOW_LO` (LBA range [lo, hi)): never read while the
+/// AD2 stream runs (`read_busy`; the mirror ends at `MIR_HI`, and no
+/// pacing for a debug file).
+const MCU_SLOW: (u32, u32) = (
+    DATA_START + (C_MCU - 2) * SPC + (SLOW_LO - MCU_BASE) / BS as u32,
+    DATA_START + (C_MCU - 2) * SPC + MCU_BYTES / BS as u32,
+);
 /// Root entries after the label: README.TXT, INFO, DEBUG, LOGS, SCOPE, SHOTS.
 pub(crate) const ROOT_N: usize = 6;
 /// Generated directories, file kinds: (name, file prefix, file extension).
@@ -528,7 +548,7 @@ fn add_new(t: &mut Tab, exclude: Option<[u8; 11]>) -> (u32, u32, u32) {
             full += 1;
             return;
         }
-        if t.slot_hw[k] as u32 >= SLOTS || t.hw + need > CLUSTERS + 2 {
+        if t.slot_hw[k] as u32 >= SLOTS || t.hw + need > C_MCU {
             out += 1;
             return;
         }
@@ -651,7 +671,7 @@ pub(crate) fn entries() -> &'static mut [VF] {
 pub(crate) enum Owner {
     /// Media / reserved entries 0 and 1, or past the last cluster.
     Reserved,
-    /// A directory, README.TXT, an INFO/ file, SPIFLASH.BIN.
+    /// A directory, README.TXT, an INFO/ file, SPIFLASH.BIN, MCUFLASH.BIN.
     Fixed,
     /// Table entry `i`.
     Dyn(usize),
@@ -662,7 +682,7 @@ pub(crate) fn owner(c: u32) -> Owner {
     if c < 2 || c >= CLUSTERS + 2 || state().is_none() {
         return Owner::Reserved;
     }
-    if c < st_dyn0() {
+    if c < st_dyn0() || c >= C_MCU {
         return Owner::Fixed;
     }
     let t = tab();
@@ -798,6 +818,20 @@ fn slow_overlap(st: &State, lba: u32, n: u32) -> bool {
 #[allow(dead_code)]
 pub(crate) fn slow_ranges() -> [(u32, u32); NF] {
     state().map_or([(0, 0); NF], |st| st.slow)
+}
+
+/// MCUFLASH.BIN's slow-bank LBA range, refused while the stream runs
+/// whether the mirror is on or not (host test).
+#[allow(dead_code)]
+pub(crate) fn mcu_slow_range() -> (u32, u32) {
+    MCU_SLOW
+}
+
+/// Sectors `lba .. lba + n` include one of MCUFLASH.BIN's from the slow
+/// bank.
+#[cfg_attr(target_os = "none", link_section = ".text.vdisk_rd")]
+fn mcu_slow_overlap(lba: u32, n: u32) -> bool {
+    lba < MCU_SLOW.1 && lba.saturating_add(n) > MCU_SLOW.0
 }
 
 // --- the slow-bank mirror ------------------------------------------------------------
@@ -1045,7 +1079,8 @@ impl BlockDevice for VDisk {
     }
     #[cfg_attr(target_os = "none", link_section = ".text.vdisk_rd")]
     fn read_busy(&self, lba: u32, n: u32) -> bool {
-        crate::hy3131::streaming() && !MIR_OK.load(core::sync::atomic::Ordering::Acquire) && state().is_some_and(|st| slow_overlap(st, lba, n))
+        crate::hy3131::streaming()
+            && state().is_some_and(|st| mcu_slow_overlap(lba, n) || (!MIR_OK.load(core::sync::atomic::Ordering::Acquire) && slow_overlap(st, lba, n)))
     }
     #[cfg_attr(target_os = "none", link_section = ".text.vdisk_rd")]
     fn read_wait(&mut self, lba: u32) -> bool {
@@ -1134,6 +1169,7 @@ fn fat_entry(st: &State, c: u32) -> u16 {
         C_INFO..=C_README => 0xFFFF,
         _ if c < st.spi_start => fixed(st).iter().find_map(|f| chain(c, f.start, f.size)).unwrap_or(0),
         _ if c < st.dyn0 => chain(c, st.spi_start, SPI_BYTES).unwrap_or(0),
+        _ if c >= C_MCU => chain(c, C_MCU, MCU_BYTES).unwrap_or(0),
         _ => match crate::vwrite::pair(c) {
             Some(v) => v,
             None => at_cluster(tab(), c).filter(|e| e.id & T_FAT == 0).and_then(|e| chain(c, e.vstart as u32, e.vsize)).unwrap_or(0),
@@ -1232,6 +1268,10 @@ fn dir_sector(st: &State, c: u32, s: u32, b: &mut [u8]) {
                 let r = ent(2);
                 dirent(&mut b[r], b"SPIFLASHBIN", 0x01, st.spi_start, SPI_BYTES);
             }
+            if (lo..hi).contains(&3) {
+                let r = ent(3);
+                dirent(&mut b[r], b"MCUFLASHBIN", 0x01, C_MCU, MCU_BYTES);
+            }
         }
         _ => {
             let k = (c - C_VDIR) as usize;
@@ -1293,6 +1333,15 @@ fn data_sector(st: &State, s: u32, b: &mut [u8]) -> bool {
                 }
             }
         }
+        _ if c >= C_MCU => {
+            if let Some((off, len)) = span(C_MCU, MCU_BYTES) {
+                let a = MCU_BASE + off;
+                if crate::hy3131::streaming() && a + len as u32 > SLOW_LO {
+                    return false; // read_busy: NOT READY, the host retries
+                }
+                (st.mem)(a, &mut b[..len]);
+            }
+        }
         _ => {
             if crate::vwrite::staged_read(c, s % SPC, b) {
                 return true; // a host file's data (vwrite.rs)
@@ -1328,7 +1377,8 @@ fn readme(base: usize, out: &mut [u8]) -> u32 {
     w.s(b"SCOPE\\  scope records (CSV)\r\n");
     w.s(b"SHOTS\\  screenshots (BMP)\r\n");
     w.s(b"INFO\\   calibration, chip data, FIRMWARE.BIN (read-only)\r\n");
-    w.s(b"DEBUG\\  SPIFLASH.BIN, the internal storage (read-only)\r\n\r\n");
+    w.s(b"DEBUG\\  SPIFLASH.BIN, the internal storage; MCUFLASH.BIN, the whole\r\n");
+    w.s(b"        MCU flash (read-only)\r\n\r\n");
     w.s(b"Manual: https://github.com/opendm40/opendm40/blob/main/docs/manual/README.md\r\n");
     debug_assert!(w.n + 2 <= README_LEN);
     while w.n + 2 < README_LEN {
@@ -1453,6 +1503,9 @@ fn describe(st: &State, base: usize, out: &mut [u8]) -> usize {
     w.s(b"with it. The meter's SPI flash keeps one write-once safety copy of\r\n");
     w.s(b"CALIB.BIN, BOOTDATA.BIN and UID.BIN (written when missing, never\r\n");
     w.s(b"overwritten; it survives an SWD mass erase of the MCU).\r\n");
+    w.s(b"\r\nDEBUG/MCUFLASH.BIN = the whole MCU flash (1 MiB from 0x08000000),\r\n");
+    w.s(b"raw: everything above and the running firmware. Writing it back at\r\n");
+    w.s(b"0x08000000 after a mass erase restores the flash as it is now.\r\n");
     debug_assert!(w.n <= TXT_MAX as usize);
     w.n
 }

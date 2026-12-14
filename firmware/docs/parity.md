@@ -165,7 +165,7 @@ mass-storage LUN.
 
 | Item | Status | Notes |
 |---|---|---|
-| Mass storage | CHANGED | Not the raw SPI FAT16: a FAT16 volume generated on the fly (`vdisk.rs`): `LOGS/*.CSV` and `SCOPE/*.CSV` made from the DLG files, `SHOTS/*.BMP`, `INFO/` (calibration, boot data, UID, option bytes, OTP, loader images, `FIRMWARE.BIN`, `BACKUP.TXT`), `DEBUG/SPIFLASH.BIN` (the raw 16 MiB), `README.TXT`. |
+| Mass storage | CHANGED | Not the raw SPI FAT16: a FAT16 volume generated on the fly (`vdisk.rs`): `LOGS/*.CSV` and `SCOPE/*.CSV` made from the DLG files, `SHOTS/*.BMP`, `INFO/` (calibration, boot data, UID, option bytes, OTP, loader images, `FIRMWARE.BIN`, `BACKUP.TXT`), `DEBUG/SPIFLASH.BIN` (the raw 16 MiB), `DEBUG/MCUFLASH.BIN` (the whole 1 MiB MCU flash), `README.TXT`. |
 | Writes from the PC | CHANGED | "Files live" (default): read-only. "PC can edit" (Settings > Other, at the next plug): deletes in LOGS / SCOPE / SHOTS and a copied `dm40*.bin` (checked, then "Install it now?") are taken (`vwrite.rs`); other files are not kept. The stock disk keeps whatever the PC writes. |
 | Firmware update from the disk | MATCH | Any `dm40*.bin` (stock app or the vendor loader's disk); opendm40 also stages one copied to its own disk, or sent with `DBG:UPLOAD` ([`tools/reload.sh`](../tools/reload.sh)). |
 | USBTMC/USB488 + SCPI | NEW | DMM, power meter, inrush, alerts, scope, generator, files and the logger; `DBG:*` debug commands (refused over Bluetooth). Command list: [docs/manual/scpi-reference.md](../../docs/manual/scpi-reference.md). |

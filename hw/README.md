@@ -161,7 +161,7 @@ scope, generator) shares one ground.
 | Charger | [TP4056](datasheets/toppower-tp4056-cn.pdf) (marked "TP4056 2413"), linear, 1 cell, not isolated (on VBUS) | marking in photo [charger-tp4056-and-power.jpg](photos/charger-tp4056-and-power.jpg); review |
 | Battery | LN425272 Li-ion polymer, 3.7 V, 2000 mAh, 7.4 Wh, 4.2 V charge limit, made 2025-02-10 by 东莞市立能电子科技有限公司, with protection PCB | label in [battery-ln425272-label.jpg](photos/battery-ln425272-label.jpg) |
 | Connectors | USB-C; two coaxial (MCX per BOM) jacks silkscreened CHA (scope) and GEN (generator); banana V/ohm, COM, A/mA/uA | photos; review ("coaxial, not BNC") |
-| Debug header | two rows of 4 holes: "VCC RX TX GND" (TX = PA2, the boot strap) and "V D C G" (SWD: D = PA13 SWDIO, C = PA14 SWCLK; the BOM lists only this 4-pin service header) | see [Debug header and hardware recovery](#debug-header-and-hardware-recovery). Flash read protection is set (level 1 in the option bytes; `stock/re/ANALYSIS.md` 1) |
+| Debug header | two rows of 4 holes: "VCC RX TX GND" (TX = PA2, the boot strap) and "V D C G" (SWD: D = PA13 SWDIO, C = PA14 SWCLK; the BOM lists only this 4-pin service header) | see [Debug header and hardware recovery](#debug-header-and-hardware-recovery). Shipped with flash read protection level 1 (option bytes; `stock/re/ANALYSIS.md` 1); it can be lifted over SWD ([SWD](#swd)) |
 
 Small SOT-23 / SOT-89 / MSOP parts in [charger-tp4056-and-power.jpg](photos/charger-tp4056-and-power.jpg)
 ("A2SHB", "93N44", "XFHVB", "K14", "S1K", "NE.", inductor "2R2", tantalum
@@ -295,19 +295,78 @@ unpopulated, silkscreened. Seen with the board as in
 | VCC | ~3.1 V while the meter is on (measured); **not** wired directly to the MCU supply; what sits in between is not traced |
 | V, D, C, G | SWD: V = VCC, D = **PA13** (SWDIO), C = **PA14** (SWCLK), G = GND |
 
-SWD itself has not been tried. The option bytes (dumped from the running
-firmware, `stock/re/ANALYSIS.md` 1) show read protection level 1:
-with it a debugger cannot read or write the flash, and lifting it
-mass-erases the whole MCU flash: the Alientek bootloader, the FS-loader, the
-calibration and the UID-bound boot data. Use SWD only as a last resort, after
-the opendm40 backup ([the manual, Back up your meter](../docs/manual/README.md#back-up-your-meter)),
-and restore in the order given in its `INFO/BACKUP.TXT`.
+The meters ship with flash read protection level 1 (option bytes dumped
+from the running firmware, `stock/re/ANALYSIS.md` 1). Lifting it over SWD
+works, but mass-erases the whole MCU flash: see [SWD](#swd).
 
 PA2's alternate function on the GD32F4 is USART1_TX, so the pad is labelled
 as a UART TX. The stock firmware never enables USART1 (per the RE notes), and
 neither does opendm40: in practice the pad is only the boot strap.
 PA2 reads low only when it is shorted to GND, or when something connected to
 the header pulls it low.
+
+### SWD
+
+Probe: any CMSIS-DAP probe (a Raspberry Pi Debug Probe was used) with
+probe-rs 0.26, chip `STM32F427VG`: its flash algorithm works for the
+GD32F427VGT6 (same sectors, 4 × 16 + 64 + 7 × 128 KB).
+
+**At read protection level 1** the debugger connects (`probe-rs info`, a
+read of `DBGMCU_IDCODE`), but once it is attached the flash is blocked for
+the CPU too: the running firmware faults, the core locks up and the meter
+drops off USB until a power cycle with the probe disconnected. Nothing in
+the flash can be read or written this way.
+
+**Lifting it (level 1 → 0) erases the whole MCU flash**: the Alientek
+bootloader, the FS-loader with its UID-bound data, the calibration and the
+application. Before it, make the opendm40 backup
+([the manual, Back up your meter](../docs/manual/README.md#back-up-your-meter))
+**including `DEBUG/MCUFLASH.BIN`**, the whole 1 MiB flash, raw. Check it:
+two copies (remount the disk between them) are equal, and its slices equal
+`INFO/ROMBOOT.BIN` (offset `0x0`), `LOADER.BIN` (`0xA0000`), `BOOTDATA.BIN`
+(`0xA4000`) and `CALIB.BIN` (`0xC0000`). The calibration and the boot data
+of a unit are not in any update file; besides this backup, only the
+write-once safety copy on the meter's SPI flash has them.
+
+The option-byte sequence (GD32F4 FMC, register-compatible with the STM32F4
+FLASH_OPTKEYR / OPTCR):
+
+```sh
+P="--chip STM32F427VG"
+probe-rs write $P b32 0x40023C08 0x08192A3B   # FMC_OBKEY, key 1
+probe-rs write $P b32 0x40023C08 0x4C5D6E7F   # FMC_OBKEY, key 2 (a separate write to the same address)
+probe-rs write $P b32 0x40023C14 0x2FFFAAEC   # FMC_OBCTL0: SPC 0xBB -> 0xAA, the rest unchanged
+probe-rs write $P b32 0x40023C14 0x2FFFAAEE   # + OB_START: the mass erase starts
+```
+
+The values assume `FMC_OBCTL0` = `0x2FFFBBED`, as on the unit this was
+done on. Read your unit's value first with `DBG:PEEK? 0x40023C14` (an
+image built with `build.sh --features memprobe`;
+[hidden-memory.md](../firmware/docs/hidden-memory.md)) and change only its
+bits 8..15 (SPC). **Never write SPC `0xCC`**:
+level 2 disables the debug port for good. SWD does not answer for about
+5 s while the erase runs.
+
+**Restore:** `stock/dm40fw.py flashimg` puts an update file into the dump
+as the FS-loader installs it (application area erased, body at
+`0x08004000`, the file's 12-byte header at the marker `0x08008000`); the
+rest of the flash stays as in the dump. Then write all 1 MiB:
+
+```sh
+python3 stock/dm40fw.py flashimg MCUFLASH.BIN dm40_opendm40_v0.5.0.bin swd.bin
+probe-rs download --chip STM32F427VG --binary-format bin --base-address 0x08000000 --verify swd.bin
+```
+
+`MCUFLASH.BIN` written as it is gives back the flash exactly as it was
+dumped. At level 0 the meter boots and runs opendm40 normally, and later
+SWD writes need no option-byte step.
+
+None of the boot chain (ROM bootloader, FS-loader) contains the option-byte
+keys or the `FMC_OBCTL0` address, so it neither sets nor checks the read
+protection; the stock application links the GD32 option-byte functions but
+never calls them (v2.6 image). The protection was set when the
+meter was made, and level 0 changes nothing for the boot chain. Setting it
+back to level 1 the same way (SPC `0xBB`) has not been tried.
 
 ### Hardware recovery
 
