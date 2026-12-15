@@ -552,25 +552,28 @@ fn square_both(len: u32, duty: u16) -> bool {
     h > 0 && h < len
 }
 
-/// `compute` under the cap for a square whose capped table `t` holds no
+/// `compute` under the cap for a square at `f` whose capped table holds no
 /// high (or no low) sample: a capped table long enough for its narrow part,
-/// else the full-rate plan (a pulse, not a DC level). Region A2: B is full.
+/// else the full-rate plan (taken if it has both levels: a pulse, not a DC
+/// level; also above 20 kHz, where a capped table is more than 600 ppm
+/// off). Region A2: B is full.
 #[inline(never)]
 #[cfg_attr(target_os = "none", link_section = ".text.a2.gen_narrow_square")]
-fn narrow_square(s: &Settings, t: Timing, floor: u32) -> Timing {
+fn narrow_square(duty: u16, f: u32, floor: u32) -> Timing {
     // Samples for one high (square_high rounds half up) or one low.
-    let d = s.duty.max(1) as u32;
+    let d = duty.max(1) as u32;
     let need = if d <= 5000 { (5000 + d - 1) / d } else { 5000 / (10000 - d) + 1 };
-    let f = target_hz(s.wave, s.freq_hz);
-    let long = plan_dac_min(f, need.max(s.wave.n_min()), false, floor);
-    // Taken only if no further off than the plain capped plan (or 600
-    // ppm): a table too long for the floor falls back far off.
-    let err = |x: &Timing| (x.hz() - f as f64).abs() / f as f64;
-    if square_both(long.len as u32, s.duty) && err(&long) <= err(&t).max(600e-6) {
+    let n_min = Wave::Square.n_min();
+    let long = plan_dac_min(f, need.max(n_min), false, floor);
+    // Taken within 600 ppm, 1 / 1667 (a table too long for the floor
+    // falls back far off): |n / q - f| <= f / 1667, in u64 (n <= 4e11,
+    // f q <= 7e12).
+    let (n, q) = long.hz_ratio();
+    let fq = f as u64 * q;
+    if square_both(long.len as u32, duty) && n.abs_diff(fq) * 1667 <= fq {
         return long;
     }
-    let full = plan_min(s.wave, s.freq_hz, DIV_MIN);
-    if square_both(full.len as u32, s.duty) { full } else { t }
+    plan_dac_min(f, n_min, false, DIV_MIN)
 }
 
 /// Everything the output will do for `s` (independent of `s.on`).
@@ -583,7 +586,10 @@ pub fn compute(s: &Settings) -> Out {
     // capped table long enough for its narrow part, else the full-rate
     // plan (a pulse, not a DC level).
     if s.wave == Wave::Square && t.path == Path::Dac && floor != DIV_MIN && !square_both(t.len as u32, s.duty) {
-        t = narrow_square(&s, t, floor);
+        let n = narrow_square(s.duty, target_hz(s.wave, s.freq_hz), floor);
+        if square_both(n.len as u32, s.duty) {
+            t = n;
+        }
     }
     let target = target_hz(s.wave, s.freq_hz);
     let (lo, hi) = levels(&s);
