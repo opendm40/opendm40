@@ -495,6 +495,8 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
         // Constant-interval HY3131 sampling, paced by the DWT / AD1F flag and run
         // every iteration (cheap when inactive). Kept independent of the GUI loop.
         let was_wave = logger.wave();
+        // The DAC's rate cap of the hybrid frames (genplan.rs DIV_MIN_HYB).
+        app.gen.set_hyb_cap(logger.hybrid());
         if logger.poll() {
             // The AD2 stream ISR lost the bus to a main-loop access (hy3131
             // `guard`; a function change is caught by the auto-stop below

@@ -59,9 +59,8 @@ const MULTI_PPM: u64 = 10;
 /// Phase A pass 2 gives up this much accuracy (ppm) for more samples per
 /// period.
 const SLACK_PPM: u64 = 1;
-/// Multi-period tables use at least FS_MAX / 2 = 3.33 MS/s, which keeps the
-/// phase jitter at or below 300 ns.
-const MULTI_DIV_MAX: u32 = 2 * DIV_MIN;
+/// Multi-period tables try DIV_MIN + 1 divisors from the smallest one
+/// (at DIV_MIN: 6.67 .. 3.33 MS/s, phase jitter at or below 300 ns).
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wave {
@@ -333,12 +332,12 @@ fn plan_pwm(f: u32) -> Timing {
 }
 
 /// Best single-period (K = 1) candidate with a table of `n` samples: M =
-/// floor or ceil of 200 MHz / (f n), at least DIV_MIN.
-fn k1(f: u32, n: u32) -> Option<Cand> {
+/// floor or ceil of 200 MHz / (f n), at least `dmin`.
+fn k1(f: u32, n: u32, dmin: u32) -> Option<Cand> {
     let m0 = TIM_CLK_HZ as u64 / (f as u64 * n as u64);
     let mut best = None;
     for m in [m0, m0 + 1] {
-        if m >= DIV_MIN as u64 {
+        if m >= dmin as u64 {
             let (psc, arr) = split(m);
             keep(&mut best, Cand::new(f, psc, arr, n, 1, Path::Dac));
         }
@@ -356,31 +355,41 @@ fn k1(f: u32, n: u32) -> Option<Cand> {
 /// negligible accuracy cost. At most 2 x 1960 candidates.
 ///
 /// Phase B, multi-period table (K >= 2; not for a square), only when phase A
-/// is off by more than MULTI_PPM: M = 30 ..= 60 (3.33..6.67 MS/s), every L up to
+/// is off by more than MULTI_PPM: M = dmin ..= dmin + DIV_MIN (at DIV_MIN 3.33..6.67 MS/s), every L up to
 /// N_MAX with L / K >= n_min, K = round(f M L / 200 MHz). It walks L with a
 /// running quotient/remainder, so there is no division in the loop. At most
 /// 31 x 2000 candidates (a few ms on the device). B is used only if it at
 /// least halves A's error.
 pub fn plan_dac(f: u32, n_min: u32, multi: bool) -> Timing {
+    plan_dac_min(f, n_min, multi, DIV_MIN)
+}
+
+/// `plan_dac` with the smallest divisor `div` (>= DIV_MIN) where the wave
+/// allows it: a divisor that leaves fewer than `n_min` samples per period is
+/// lowered to the largest that does not (never below DIV_MIN).
+pub fn plan_dac_min(f: u32, n_min: u32, multi: bool, div: u32) -> Timing {
     let f = f.max(1);
-    // FS_MAX / f + 1: at M = DIV_MIN that n gives the nearest frequency just below f.
-    let n_hi = (N_MAX as u32).min(FS_MAX / f + 1).max(n_min.min(N_MAX as u32)).max(2);
+    let fit = TIM_CLK_HZ / (f.saturating_mul(n_min.max(1))).max(1);
+    let dmin = div.min(fit).max(DIV_MIN);
+    let fs_max = TIM_CLK_HZ / dmin;
+    // fs_max / f + 1: at M = dmin that n gives the nearest frequency just below f.
+    let n_hi = (N_MAX as u32).min(fs_max / f + 1).max(n_min.min(N_MAX as u32)).max(2);
     let n_lo = n_min.clamp(2, n_hi);
     let mut min: Option<Cand> = None;
     for n in (n_lo..=n_hi).rev() {
-        if let Some(c) = k1(f, n) {
+        if let Some(c) = k1(f, n, dmin) {
             if c.num == 0 {
                 return c.t;
             }
             keep(&mut min, c);
         }
     }
-    // FS_MAX / f + 1 >= n_min keeps M >= DIV_MIN possible; this fallback is
+    // fs_max / f + 1 >= n_min keeps M >= dmin possible; this fallback is
     // for out-of-range input only.
-    let Some(min) = min else { return Cand::new(f, 0, (DIV_MIN - 1) as u16, n_lo, 1, Path::Dac).t };
+    let Some(min) = min else { return Cand::new(f, 0, (dmin - 1) as u16, n_lo, 1, Path::Dac).t };
     let mut a = min;
     for n in (n_lo..=n_hi).rev() {
-        if let Some(c) = k1(f, n) {
+        if let Some(c) = k1(f, n, dmin) {
             // err(c) <= err(min) + SLACK_PPM * f, cross-multiplied.
             let lhs = (c.num as u128) * (min.den as u128) * 1_000_000;
             let rhs = ((min.num as u128) * 1_000_000 + SLACK_PPM as u128 * f as u128 * min.den as u128) * c.den as u128;
@@ -395,7 +404,7 @@ pub fn plan_dac(f: u32, n_min: u32, multi: bool) -> Timing {
     }
     let tim = TIM_CLK_HZ as u64;
     let mut b: Option<Cand> = None;
-    'outer: for m in DIV_MIN..=MULTI_DIV_MAX {
+    'outer: for m in dmin..=dmin + DIV_MIN {
         let step = f as u64 * m as u64; // < tim for f <= FS_MAX / n_min
         let (mut q, mut r) = (0u64, 0u64);
         for l in 1..=N_MAX as u32 {
@@ -425,11 +434,32 @@ pub fn plan_dac(f: u32, n_min: u32, multi: bool) -> Timing {
 
 /// Timing for `wave` at the set frequency `f` (clamped to the wave's limit).
 pub fn plan(wave: Wave, f: u32) -> Timing {
+    plan_min(wave, f, DIV_MIN)
+}
+
+/// Smallest TIM6 divisor while the AD2 stream runs its hybrid frames
+/// (76.8 kS/s): 2 MS/s. With a faster DAC some samples of a 5 kHz 3 Vpp
+/// square on the V jack came back with a torn high byte (the low bytes of
+/// the next conversion): dropped as bad or a spike up to +-260 k codes, at
+/// 6.67 MS/s 25..50 per minute, 3.33 MS/s 52, 2 MS/s and lower none (device
+/// DM40C, 60 s each, squares of 2 and 5 kHz). The stream ISR's tick
+/// overruns (DBG:ISR?) grow with the DAC rate too: 0 at 3 MS/s, ~25 000 in
+/// 10 s at 6.67 MS/s. Cause inferred: the DAC's DMA on APB1 with the
+/// stream's SPI2 and timer. A sine above 20 kHz needs a faster DAC (n_min
+/// 100) and gets it (`plan_dac_min`).
+pub const DIV_MIN_HYB: u32 = 100;
+
+/// The DAC's smallest divisor `compute` plans with: DIV_MIN, DIV_MIN_HYB
+/// while a hybrid AD2 stream runs (gen.rs `set_hyb_cap`).
+pub static DIV_FLOOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(DIV_MIN);
+
+/// `plan` with the DAC's smallest divisor `div` (`plan_dac_min`).
+pub fn plan_min(wave: Wave, f: u32, div: u32) -> Timing {
     let f = target_hz(wave, f);
     if wave == Wave::Square && f > SQUARE_DAC_MAX {
         plan_pwm(f)
     } else {
-        plan_dac(f, wave.n_min(), wave != Wave::Square)
+        plan_dac_min(f, wave.n_min(), wave != Wave::Square, div)
     }
 }
 
@@ -519,7 +549,7 @@ fn square_high(len: u32, duty: u16) -> u32 {
 pub fn compute(s: &Settings) -> Out {
     let set = s.freq_hz;
     let s = s.normalised();
-    let t = plan(s.wave, s.freq_hz);
+    let t = plan_min(s.wave, s.freq_hz, DIV_FLOOR.load(core::sync::atomic::Ordering::Relaxed));
     let target = target_hz(s.wave, s.freq_hz);
     let (lo, hi) = levels(&s);
     let duty = match (s.wave, t.path) {

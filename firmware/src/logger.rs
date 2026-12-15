@@ -613,6 +613,14 @@ impl Logger {
         self.active
     }
 
+    /// A session on the stream ISR with hybrid frames (76.8 kS/s) runs.
+    pub fn hybrid(&self) -> bool {
+        #[cfg(feature = "ad2-isr")]
+        return self.active && self.isr && hy::stream::hybrid(hy::stream::use_dma());
+        #[cfg(not(feature = "ad2-isr"))]
+        false
+    }
+
     /// True while USB-disk (MSC) writes must be refused: each one erases a
     /// SPI-flash sector and stalls the main loop for 45..400 ms, i.e. hundreds
     /// of lost conversions. The MSC answers WRITE with NOT READY

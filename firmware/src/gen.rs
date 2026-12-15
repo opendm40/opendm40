@@ -236,6 +236,18 @@ impl Gen {
         Gen { s: Settings::DEFAULT, out_hz: out.hz() as f32, out, real_hz: 0.0 }
     }
 
+    /// While a hybrid AD2 stream (76.8 kS/s) runs, the DAC at most 3.33 MS/s
+    /// (genplan.rs DIV_MIN_HYB); a change re-plans a running output (it
+    /// restarts at its first sample). Main loop.
+    pub fn set_hyb_cap(&mut self, on: bool) {
+        use core::sync::atomic::Ordering::Relaxed;
+        let div = if on { plan::DIV_MIN_HYB } else { plan::DIV_MIN };
+        if plan::DIV_FLOOR.swap(div, Relaxed) != div {
+            let s = self.s;
+            self.apply(s);
+        }
+    }
+
     /// Actual (quantised) output frequency, Hz, also while off (UF-15).
     pub fn actual_hz(&self) -> f32 {
         self.out_hz

@@ -164,6 +164,35 @@ fn main() {
         check!(worse_than_k1 == 0, "{name}: {worse_than_k1} frequencies > 1 ppm worse than the brute-force K=1 optimum");
     }
 
+    // ---- 1b. The hybrid-stream cap (DIV_MIN_HYB): M >= the cap where the
+    // wave's n_min allows it, else the largest M that keeps n_min; the
+    // error stays near the uncapped plan's; the multi-period search no
+    // slower than at DIV_MIN.
+    for &(w, name) in &[(Wave::Sine, "sine"), (Wave::Triangle, "triangle"), (Wave::Square, "square")] {
+        let (mut max_ppm, mut max_f, mut worst_us, mut max_lo) = (0f64, 0u32, 0f64, 0f64);
+        let mut f = 1u32;
+        while f <= w.max_hz().min(SQUARE_DAC_MAX) {
+            let t0 = Instant::now();
+            let t = plan_min(w, f, DIV_MIN_HYB);
+            worst_us = worst_us.max(t0.elapsed().as_secs_f64() * 1e6);
+            let fit = (TIM_CLK_HZ as u64 / (f as u64 * w.n_min() as u64)) as u32;
+            let want = DIV_MIN_HYB.min(fit).max(DIV_MIN) as u64;
+            check!(t.path == Path::Dac && t.div() >= want, "{name} {f}: capped div {} < {want}", t.div());
+            check!(t.len as u32 >= w.n_min() * t.cycles as u32, "{name} {f}: {} samples for {} periods", t.len, t.cycles);
+            let ppm = (t.hz() - f as f64).abs() / f as f64 * 1e6;
+            if ppm > max_ppm {
+                (max_ppm, max_f) = (ppm, f);
+            }
+            if f <= 20_000 {
+                max_lo = max_lo.max(ppm);
+            }
+            f = if f < 1000 { f + 1 } else { f + 1 + f / 997 };
+        }
+        println!("{name} capped (M >= {DIV_MIN_HYB}): max error {max_lo:.1} ppm up to 20 kHz, {max_ppm:.1} ppm at {max_f} Hz; worst plan {worst_us:.0} us (host)");
+        // Measured: sine/triangle 302 ppm, square 454 ppm up to 20 kHz.
+        check!(max_lo <= if w == Wave::Square { 500.0 } else { 350.0 }, "{name} capped: {max_lo} ppm up to 20 kHz");
+    }
+
     // ---- 2. Pinned frequencies.
     println!("pinned (wave, set Hz -> actual Hz, M, L, K, samples/period):");
     for &(w, f) in &[
