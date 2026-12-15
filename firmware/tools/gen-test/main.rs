@@ -195,9 +195,9 @@ fn main() {
     // Under the cap (compute, DIV_FLOOR) a narrow square keeps both levels
     // where the full-rate plan has them.
     let mut kept = 0u32;
-    for &duty in &[1u16, 50, 100, 500, 9500, 9900, 9950, 9999] {
+    for &duty in &[1u16, 10, 50, 100, 500, 5000, 9500, 9900, 9950, 9990, 9999] {
         let mut f = 1000u32;
-        while f <= SQUARE_DAC_MAX {
+        while f <= target_hz(Wave::Square, SQUARE_DAC_MAX) {
             let s = Settings { wave: Wave::Square, freq_hz: f, duty, ..Settings::DEFAULT };
             DIV_FLOOR.store(DIV_MIN, std::sync::atomic::Ordering::Relaxed);
             let full = compute(&s);
@@ -210,6 +210,9 @@ fn main() {
             if (100..=9900).contains(&duty) && f <= 20_000 {
                 check!(cap.timing.div() >= DIV_MIN_HYB as u64, "square {f} Hz duty {duty}: div {} under the cap", cap.timing.div());
             }
+            let e = |o: &Out| (o.timing.hz() - f as f64).abs() / f as f64;
+            let plain = plan_min(Wave::Square, f, DIV_MIN_HYB);
+            check!(e(&cap) <= (plain.hz() - f as f64).abs() / f as f64 + 600e-6, "square {f} Hz duty {duty}: {} Hz under the cap", cap.timing.hz());
             kept += (cap.timing == full.timing) as u32;
             f += 1 + f / 199;
         }

@@ -552,6 +552,27 @@ fn square_both(len: u32, duty: u16) -> bool {
     h > 0 && h < len
 }
 
+/// `compute` under the cap for a square whose capped table `t` holds no
+/// high (or no low) sample: a capped table long enough for its narrow part,
+/// else the full-rate plan (a pulse, not a DC level). Region A2: B is full.
+#[inline(never)]
+#[cfg_attr(target_os = "none", link_section = ".text.a2.gen_narrow_square")]
+fn narrow_square(s: &Settings, t: Timing, floor: u32) -> Timing {
+    // Samples for one high (square_high rounds half up) or one low.
+    let d = s.duty.max(1) as u32;
+    let need = if d <= 5000 { (5000 + d - 1) / d } else { 5000 / (10000 - d) + 1 };
+    let f = target_hz(s.wave, s.freq_hz);
+    let long = plan_dac_min(f, need.max(s.wave.n_min()), false, floor);
+    // Taken only if no further off than the plain capped plan (or 600
+    // ppm): a table too long for the floor falls back far off.
+    let err = |x: &Timing| (x.hz() - f as f64).abs() / f as f64;
+    if square_both(long.len as u32, s.duty) && err(&long) <= err(&t).max(600e-6) {
+        return long;
+    }
+    let full = plan_min(s.wave, s.freq_hz, DIV_MIN);
+    if square_both(full.len as u32, s.duty) { full } else { t }
+}
+
 /// Everything the output will do for `s` (independent of `s.on`).
 pub fn compute(s: &Settings) -> Out {
     let set = s.freq_hz;
@@ -562,17 +583,7 @@ pub fn compute(s: &Settings) -> Out {
     // capped table long enough for its narrow part, else the full-rate
     // plan (a pulse, not a DC level).
     if s.wave == Wave::Square && t.path == Path::Dac && floor != DIV_MIN && !square_both(t.len as u32, s.duty) {
-        let narrow = s.duty.min(10000 - s.duty).max(1) as u32;
-        let need = (5000 / narrow + 1).max(s.wave.n_min());
-        let long = plan_dac_min(target_hz(s.wave, s.freq_hz), need, false, floor);
-        if square_both(long.len as u32, s.duty) {
-            t = long;
-        } else {
-            let full = plan_min(s.wave, s.freq_hz, DIV_MIN);
-            if square_both(full.len as u32, s.duty) {
-                t = full;
-            }
-        }
+        t = narrow_square(&s, t, floor);
     }
     let target = target_hz(s.wave, s.freq_hz);
     let (lo, hi) = levels(&s);
