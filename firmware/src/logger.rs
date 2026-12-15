@@ -833,7 +833,10 @@ impl Logger {
     /// (for the preamble); the caller must have selected a mode `mode_ok`
     /// for the source, written its full row (dmm.start) and powered the
     /// analog side.
-    pub fn start(&mut self, mode: u8, range: i8) {
+    /// `pre(hybrid)` runs just before the stream ISR is armed (with
+    /// `hybrid`: the session reads with hybrid frames): main.rs sets the
+    /// generator's DAC cap there (genplan.rs DIV_MIN_HYB).
+    pub fn start(&mut self, mode: u8, range: i8, pre: &mut dyn FnMut(bool)) {
         let keep = core::mem::take(&mut self.dc_keep) && (mode, range) == (self.mode, self.range);
         self.stop();
         let period_ns = self.plan(mode, range);
@@ -863,6 +866,7 @@ impl Logger {
         #[cfg(feature = "ad2-isr")]
         if on_isr {
             let rate = if self.ad2 { hy::ad2_real_rate_mhz(self.r26) } else { hy::ad1_rate_mhz(self.osr, self.chop()) };
+            pre(self.ad2 && hy::stream::hybrid(hy::stream::use_dma()));
             isr::start(&self.prod, self.ring, rate, !self.ad2);
             self.isr = true;
             self.isr_sess = true;
@@ -871,7 +875,7 @@ impl Logger {
             self.isr_retried = false;
         }
         #[cfg(not(feature = "ad2-isr"))]
-        let _ = on_isr;
+        let _ = (on_isr, pre);
     }
 
     /// End the session (records stay readable). With the stream ISR: the
@@ -893,12 +897,12 @@ impl Logger {
     /// A session for the DMM wave view (scope page, source DMM): AD2 at
     /// `hz` (a ladder rung) in the current AC row, the host's LOG:SOURce /
     /// LOG:SRATe untouched. Same chip set-up and ISR hand-off as `start`.
-    pub fn start_wave(&mut self, mode: u8, range: i8, hz: u32) {
+    pub fn start_wave(&mut self, mode: u8, range: i8, hz: u32, pre: &mut dyn FnMut(bool)) {
         self.stop();
         (self.saved_ad2, self.saved_hz) = (self.ad2, self.req_hz);
         self.ad2 = true;
         self.req_hz = hz;
-        self.start(mode, range);
+        self.start(mode, range, pre);
         self.wave = true;
     }
 

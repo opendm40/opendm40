@@ -558,12 +558,20 @@ pub fn compute(s: &Settings) -> Out {
     let s = s.normalised();
     let floor = DIV_FLOOR.load(core::sync::atomic::Ordering::Relaxed);
     let mut t = plan_min(s.wave, s.freq_hz, floor);
-    // A square whose capped table holds no high (or no low) sample keeps
-    // its full-rate plan: a DC level instead of a narrow pulse.
+    // A square whose capped table holds no high (or no low) sample: a
+    // capped table long enough for its narrow part, else the full-rate
+    // plan (a pulse, not a DC level).
     if s.wave == Wave::Square && t.path == Path::Dac && floor != DIV_MIN && !square_both(t.len as u32, s.duty) {
-        let full = plan_min(s.wave, s.freq_hz, DIV_MIN);
-        if square_both(full.len as u32, s.duty) {
-            t = full;
+        let narrow = s.duty.min(10000 - s.duty).max(1) as u32;
+        let need = (5000 / narrow + 1).max(s.wave.n_min());
+        let long = plan_dac_min(target_hz(s.wave, s.freq_hz), need, false, floor);
+        if square_both(long.len as u32, s.duty) {
+            t = long;
+        } else {
+            let full = plan_min(s.wave, s.freq_hz, DIV_MIN);
+            if square_both(full.len as u32, s.duty) {
+                t = full;
+            }
         }
     }
     let target = target_hz(s.wave, s.freq_hz);

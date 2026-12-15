@@ -205,6 +205,11 @@ fn main() {
             let cap = compute(&s);
             let both = |o: &Out| o.duty != 0 && o.duty != 10000;
             check!(!both(&full) || both(&cap), "square {f} Hz duty {duty}: DC under the cap");
+            // Down to 1 % (and up to 99 %) a capped table of 50+ samples fits
+            // below 20 kHz: the cap holds.
+            if (100..=9900).contains(&duty) && f <= 20_000 {
+                check!(cap.timing.div() >= DIV_MIN_HYB as u64, "square {f} Hz duty {duty}: div {} under the cap", cap.timing.div());
+            }
             kept += (cap.timing == full.timing) as u32;
             f += 1 + f / 199;
         }
