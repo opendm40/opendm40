@@ -236,15 +236,34 @@ impl Gen {
         Gen { s: Settings::DEFAULT, out_hz: out.hz() as f32, out, real_hz: 0.0 }
     }
 
-    /// While a hybrid AD2 stream (76.8 kS/s) runs, the DAC at most 3.33 MS/s
-    /// (genplan.rs DIV_MIN_HYB); a change re-plans a running output (it
-    /// restarts at its first sample). Main loop.
+    /// While a hybrid AD2 stream (76.8 kS/s) runs, the DAC at most 2 MS/s
+    /// where the wave allows it (genplan.rs DIV_MIN_HYB). A running output
+    /// whose plan changes restarts at its first sample; an output that is
+    /// off, or keeps its plan (PWM), is not touched. Main loop.
+    #[inline(always)]
     pub fn set_hyb_cap(&mut self, on: bool) {
         use core::sync::atomic::Ordering::Relaxed;
         let div = if on { plan::DIV_MIN_HYB } else { plan::DIV_MIN };
         if plan::DIV_FLOOR.swap(div, Relaxed) != div {
+            self.replan();
+        }
+    }
+
+    /// `set_hyb_cap` after a change of the floor (region C: twice a session).
+    #[inline(never)]
+    fn replan(&mut self) {
+        let out = compute(&self.s);
+        if out.timing == self.out.timing {
+            return;
+        }
+        if self.s.on {
             let s = self.s;
             self.apply(s);
+        } else {
+            // `self.s` is normalised: keep the clamp flag of the set value.
+            let clamped = self.out.freq_clamped;
+            self.out = Out { freq_clamped: clamped, ..out };
+            self.out_hz = out.hz() as f32;
         }
     }
 

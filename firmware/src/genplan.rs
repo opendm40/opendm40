@@ -370,7 +370,8 @@ pub fn plan_dac(f: u32, n_min: u32, multi: bool) -> Timing {
 pub fn plan_dac_min(f: u32, n_min: u32, multi: bool, div: u32) -> Timing {
     let f = f.max(1);
     let fit = TIM_CLK_HZ / (f.saturating_mul(n_min.max(1))).max(1);
-    let dmin = div.min(fit).max(DIV_MIN);
+    // At most 30 000: phase B's M = dmin + DIV_MIN must fit ARR (PSC 0).
+    let dmin = div.min(fit).clamp(DIV_MIN, 30_000);
     let fs_max = TIM_CLK_HZ / dmin;
     // fs_max / f + 1: at M = dmin that n gives the nearest frequency just below f.
     let n_hi = (N_MAX as u32).min(fs_max / f + 1).max(n_min.min(N_MAX as u32)).max(2);
@@ -545,11 +546,26 @@ fn square_high(len: u32, duty: u16) -> u32 {
     (len * duty as u32 + 5000) / 10000
 }
 
+/// A square table of `len` samples has both levels at `duty`.
+fn square_both(len: u32, duty: u16) -> bool {
+    let h = square_high(len, duty);
+    h > 0 && h < len
+}
+
 /// Everything the output will do for `s` (independent of `s.on`).
 pub fn compute(s: &Settings) -> Out {
     let set = s.freq_hz;
     let s = s.normalised();
-    let t = plan_min(s.wave, s.freq_hz, DIV_FLOOR.load(core::sync::atomic::Ordering::Relaxed));
+    let floor = DIV_FLOOR.load(core::sync::atomic::Ordering::Relaxed);
+    let mut t = plan_min(s.wave, s.freq_hz, floor);
+    // A square whose capped table holds no high (or no low) sample keeps
+    // its full-rate plan: a DC level instead of a narrow pulse.
+    if s.wave == Wave::Square && t.path == Path::Dac && floor != DIV_MIN && !square_both(t.len as u32, s.duty) {
+        let full = plan_min(s.wave, s.freq_hz, DIV_MIN);
+        if square_both(full.len as u32, s.duty) {
+            t = full;
+        }
+    }
     let target = target_hz(s.wave, s.freq_hz);
     let (lo, hi) = levels(&s);
     let duty = match (s.wave, t.path) {

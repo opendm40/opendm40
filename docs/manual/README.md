@@ -1867,7 +1867,8 @@ set as on the stock firmware: square, 2 MHz, 3 Vpp.
 - The duty box shows the real duty cycle.
 - While the Wave view at 1 ms/div or a log at 76 800/s runs, the output
   restarts once with a slower DAC (a fast one corrupts those samples); its
-  frequency can be up to 0.05 % further off then, more above 20 kHz.
+  frequency can be up to 0.06 % further off then (a square above 20 kHz
+  up to 0.5 %).
 
 
 ![A sine set to 75 kHz runs at 50 kHz](img/gen-clamped.png)

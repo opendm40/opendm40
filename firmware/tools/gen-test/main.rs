@@ -186,12 +186,31 @@ fn main() {
             if f <= 20_000 {
                 max_lo = max_lo.max(ppm);
             }
-            f = if f < 1000 { f + 1 } else { f + 1 + f / 997 };
+            f = if f < 20_000 { f + 1 } else { f + 1 + f / 997 };
         }
         println!("{name} capped (M >= {DIV_MIN_HYB}): max error {max_lo:.1} ppm up to 20 kHz, {max_ppm:.1} ppm at {max_f} Hz; worst plan {worst_us:.0} us (host)");
-        // Measured: sine/triangle 302 ppm, square 454 ppm up to 20 kHz.
-        check!(max_lo <= if w == Wave::Square { 500.0 } else { 350.0 }, "{name} capped: {max_lo} ppm up to 20 kHz");
+        // Every Hz up to 20 kHz.
+        check!(max_lo <= if w == Wave::Square { 520.0 } else { 360.0 }, "{name} capped: {max_lo} ppm up to 20 kHz");
     }
+    // Under the cap (compute, DIV_FLOOR) a narrow square keeps both levels
+    // where the full-rate plan has them.
+    let mut kept = 0u32;
+    for &duty in &[1u16, 50, 100, 500, 9500, 9900, 9950, 9999] {
+        let mut f = 1000u32;
+        while f <= SQUARE_DAC_MAX {
+            let s = Settings { wave: Wave::Square, freq_hz: f, duty, ..Settings::DEFAULT };
+            DIV_FLOOR.store(DIV_MIN, std::sync::atomic::Ordering::Relaxed);
+            let full = compute(&s);
+            DIV_FLOOR.store(DIV_MIN_HYB, std::sync::atomic::Ordering::Relaxed);
+            let cap = compute(&s);
+            let both = |o: &Out| o.duty != 0 && o.duty != 10000;
+            check!(!both(&full) || both(&cap), "square {f} Hz duty {duty}: DC under the cap");
+            kept += (cap.timing == full.timing) as u32;
+            f += 1 + f / 199;
+        }
+    }
+    DIV_FLOOR.store(DIV_MIN, std::sync::atomic::Ordering::Relaxed);
+    println!("narrow squares under the cap: {kept} kept the full-rate plan");
 
     // ---- 2. Pinned frequencies.
     println!("pinned (wave, set Hz -> actual Hz, M, L, K, samples/period):");

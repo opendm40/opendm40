@@ -616,7 +616,7 @@ impl Logger {
     /// A session on the stream ISR with hybrid frames (76.8 kS/s) runs.
     pub fn hybrid(&self) -> bool {
         #[cfg(feature = "ad2-isr")]
-        return self.active && self.isr && hy::stream::hybrid(hy::stream::use_dma());
+        return self.active && self.isr && isr::hybrid();
         #[cfg(not(feature = "ad2-isr"))]
         false
     }
@@ -1481,6 +1481,12 @@ pub mod isr {
     const PROBE: u8 = 2;
     #[cfg_attr(target_os = "none", link_section = ".sram_bss")]
     static mut DMA: Dma = Dma { on: false, hyb: false, pending: false, kind: 0, buf: 0, ts: 0 };
+
+    /// The running (or last) session reads with hybrid frames (latched at
+    /// its start, unlike `hy::stream::use_dma`, the next session's).
+    pub fn hybrid() -> bool {
+        unsafe { (*core::ptr::addr_of!(DMA)).hyb }
+    }
     /// The INTF frame: command (R1E, read) + one byte (the read period and
     /// INTF bits 7..1: AD2F = bit 0 of the reply's byte 1); its replies.
     #[cfg_attr(target_os = "none", link_section = ".sram_bss")]
