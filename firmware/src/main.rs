@@ -533,7 +533,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
                 }
                 let (conflict, go) = fast_events(app, &mut clk, logger, ev, fa, fast_prev, now);
                 if go {
-                    logger.start(app.dmm.mode(), app.dmm.range());
+                    logger.start(app.dmm.mode(), app.dmm.range(), &mut |h| app.gen.set_hyb_cap(h));
                 }
                 if conflict {
                     for s in scpis.iter_mut() {
@@ -1370,7 +1370,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
                                 // Guarantee the full row is applied before the
                                 // logger overrides R22 (AD1OSR) / R26 (AD2).
                                 app.dmm.start(&mut clk);
-                                logger.start(m, app.dmm.range());
+                                logger.start(m, app.dmm.range(), &mut |h| app.gen.set_hyb_cap(h));
                             } else {
                                 scpi.set_err("Settings conflict");
                             }
@@ -1588,7 +1588,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
                     }
                     if app.dmm.ad2_scale().is_some() && logger::Logger::mode_ok(true, app.dmm.mode()) {
                         csvlog::catalog_warm(); // MMEM:CAT? while CH2 streams: from the cache
-                        logger.start_wave(app.dmm.mode(), app.dmm.range(), fs);
+                        logger.start_wave(app.dmm.mode(), app.dmm.range(), fs, &mut |h| app.gen.set_hyb_cap(h));
                         app.ch2_started(fs, logger.nominal_mhz(), logger.begin_cyc());
                     } else {
                         app.ch2_stopped();
@@ -1623,7 +1623,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
                 wave_paused = false;
                 if !logger.active() && app.dmm.ad2_scale().is_some() && logger::Logger::mode_ok(true, app.dmm.mode()) {
                     csvlog::catalog_warm(); // the job changed the disk: MMEM:CAT? from a cache while streaming
-                    logger.start_wave(app.dmm.mode(), app.dmm.range(), app.scope.wave_fs());
+                    logger.start_wave(app.dmm.mode(), app.dmm.range(), app.scope.wave_fs(), &mut |h| app.gen.set_hyb_cap(h));
                     app.wave_live();
                 }
             }
@@ -1661,7 +1661,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
                         // (device c92b605: a scan in one pass at 76800
                         // dropped ~90 ms of the view's ring).
                         csvlog::catalog_warm();
-                        logger.start_wave(app.dmm.mode(), app.dmm.range(), app.scope.wave_fs());
+                        logger.start_wave(app.dmm.mode(), app.dmm.range(), app.scope.wave_fs(), &mut |h| app.gen.set_hyb_cap(h));
                         if hy3131::ad2_rate_mhz(logger.r26()) / 1000 != app.scope.wave_fs() {
                             // The rung was capped (76.8 kS/s with CPU frames,
                             // DBG:AD2:DMA 0, or a forced divider): the record's
@@ -1699,7 +1699,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
                     }
                     if app.dmm.ad2_scale().is_some() && logger::Logger::mode_ok(true, app.dmm.mode()) {
                         csvlog::catalog_warm(); // MMEM:CAT? while armed: from the cache
-                        logger.start_wave(app.dmm.mode(), app.dmm.range(), inrush::RATE_HZ);
+                        logger.start_wave(app.dmm.mode(), app.dmm.range(), inrush::RATE_HZ, &mut |h| app.gen.set_hyb_cap(h));
                         app.inrush_live(logger.nominal_mhz());
                     } else {
                         app.inrush_lost(&mut clk, "Stopped: no AD2 row");
@@ -1721,6 +1721,10 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
                 }
             }
         }
+        // The DAC's rate cap of the hybrid frames (genplan.rs DIV_MIN_HYB):
+        // set by Logger::start before the stream is armed, released here in
+        // the iteration a session stops (before the pages repaint).
+        app.gen.set_hyb_cap(logger.hybrid());
 
         // While logging, the HY3131 belongs to the logger and the GUI is frozen
         // (FR-38: minimal on-screen change, constant sample interval). On the

@@ -164,6 +164,62 @@ fn main() {
         check!(worse_than_k1 == 0, "{name}: {worse_than_k1} frequencies > 1 ppm worse than the brute-force K=1 optimum");
     }
 
+    // ---- 1b. The hybrid-stream cap (DIV_MIN_HYB): M >= the cap where the
+    // wave's n_min allows it, else the largest M that keeps n_min; the
+    // error stays near the uncapped plan's; the multi-period search no
+    // slower than at DIV_MIN.
+    for &(w, name) in &[(Wave::Sine, "sine"), (Wave::Triangle, "triangle"), (Wave::Square, "square")] {
+        let (mut max_ppm, mut max_f, mut worst_us, mut max_lo) = (0f64, 0u32, 0f64, 0f64);
+        let mut f = 1u32;
+        while f <= w.max_hz().min(SQUARE_DAC_MAX) {
+            let t0 = Instant::now();
+            let t = plan_min(w, f, DIV_MIN_HYB);
+            worst_us = worst_us.max(t0.elapsed().as_secs_f64() * 1e6);
+            let fit = (TIM_CLK_HZ as u64 / (f as u64 * w.n_min() as u64)) as u32;
+            let want = DIV_MIN_HYB.min(fit).max(DIV_MIN) as u64;
+            check!(t.path == Path::Dac && t.div() >= want, "{name} {f}: capped div {} < {want}", t.div());
+            check!(t.len as u32 >= w.n_min() * t.cycles as u32, "{name} {f}: {} samples for {} periods", t.len, t.cycles);
+            let ppm = (t.hz() - f as f64).abs() / f as f64 * 1e6;
+            if ppm > max_ppm {
+                (max_ppm, max_f) = (ppm, f);
+            }
+            if f <= 20_000 {
+                max_lo = max_lo.max(ppm);
+            }
+            f = if f < 20_000 { f + 1 } else { f + 1 + f / 997 };
+        }
+        println!("{name} capped (M >= {DIV_MIN_HYB}): max error {max_lo:.1} ppm up to 20 kHz, {max_ppm:.1} ppm at {max_f} Hz; worst plan {worst_us:.0} us (host)");
+        // Every Hz up to 20 kHz.
+        check!(max_lo <= if w == Wave::Square { 520.0 } else { 360.0 }, "{name} capped: {max_lo} ppm up to 20 kHz");
+    }
+    // Under the cap (compute, DIV_FLOOR) a narrow square keeps both levels
+    // where the full-rate plan has them.
+    let mut kept = 0u32;
+    for &duty in &[1u16, 10, 50, 100, 500, 5000, 9500, 9900, 9950, 9990, 9999] {
+        let mut f = 1000u32;
+        while f <= target_hz(Wave::Square, SQUARE_DAC_MAX) {
+            let s = Settings { wave: Wave::Square, freq_hz: f, duty, ..Settings::DEFAULT };
+            DIV_FLOOR.store(DIV_MIN, std::sync::atomic::Ordering::Relaxed);
+            let full = compute(&s);
+            DIV_FLOOR.store(DIV_MIN_HYB, std::sync::atomic::Ordering::Relaxed);
+            let cap = compute(&s);
+            let both = |o: &Out| o.duty != 0 && o.duty != 10000;
+            check!(!both(&full) || both(&cap), "square {f} Hz duty {duty}: DC under the cap");
+            // Down to 1 % (and up to 99 %) a capped table of 50+ samples fits
+            // below 20 kHz: the cap holds.
+            if (100..=9900).contains(&duty) && f <= 20_000 {
+                check!(cap.timing.div() >= DIV_MIN_HYB as u64, "square {f} Hz duty {duty}: div {} under the cap", cap.timing.div());
+            }
+            let e = |o: &Out| (o.timing.hz() - f as f64).abs() / f as f64;
+            let plain = plan_min(Wave::Square, f, DIV_MIN_HYB);
+            check!(e(&cap) <= (plain.hz() - f as f64).abs() / f as f64 + 600e-6, "square {f} Hz duty {duty}: {} Hz under the cap", cap.timing.hz());
+            kept += (cap.timing == full.timing) as u32;
+            f += 1 + f / 199;
+        }
+    }
+    DIV_FLOOR.store(DIV_MIN, std::sync::atomic::Ordering::Relaxed);
+    println!("narrow squares under the cap: {kept} kept the full-rate plan");
+
     // ---- 2. Pinned frequencies.
     println!("pinned (wave, set Hz -> actual Hz, M, L, K, samples/period):");
     for &(w, f) in &[
