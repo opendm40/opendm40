@@ -969,7 +969,8 @@ only, and earlier boards are not checked, so this is not a list of revision diff
 13. HY3131 wiring: the divider taps, shunt nodes, RLD, PB0, CNT and CMP are traced on V1.2
     ([schematic/README.md](schematic/README.md)). Open: PA0, PB5, the value at PB8, the
     coupling capacitor between OP1O and PB4.
-14. The supply of the [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf): not the "+VO" test point (V1.2).
+14. The supply of the [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf): connected to the gate optocoupler U4 (V1.2), so probably
+    the gate-drive rail (*inferred*); not "+VO", not VDD. The source and voltage of that rail are open.
     The part sits on the top side next to the AGND test point ([v12-divider-hy3131.jpg](photos/v12-divider-hy3131.jpg)).
 15. The second photorelay, at the scope shield: what its contacts switch (its LED is on PE3). The two EL3H7 and the
     photorelay U9 are answered (V1.2, [Main parts](#main-parts)).

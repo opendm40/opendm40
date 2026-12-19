@@ -56,7 +56,7 @@ NETS = {
     "VSS": (["U1.5", "U1.35", "C13.2", "C14.2", "C16.2", "U5.9", "U5.15", "U8.2", "R53.2", "C22.2",
               "C20.2", "C21.2", "T1.5", "T2.5", "Q5.E", "R66.2", "R67.2"], "inf+meas", "Q5.E, R66 and R67 on VSS (V1.2)"),
     "+VO": (["D4.1", "D5.1", "C20.1", "U8.1", "U8.3"], "inf", ""),
-    "VGATE": (["D6.1", "D7.1", "C21.1", "U3.4", "U4.4"], "inf", "gate-drive rail: inferred"),
+    "VGATE": (["D6.1", "D7.1", "C21.1", "U3.4", "U4.4", "U2.2"], "meas+inf", "U3.4 - U4.4 0 ohm, U2.2 to U4 (V1.2); that it is U4 pin 4, and the supply side: inferred"),
     "LDO_FB": (["U8.4", "R52.2", "R53.1"], "photo", "38.3k / 20k"),
     # --- current input
     "AJ": (["J3.1", "F1.1"], "photo", ""),
@@ -70,7 +70,7 @@ NETS = {
     "Q1_G": (["Q1.1", "Q1.8", "R37.2", "R38.1", "D2.1"], "meas+inf", "G1 = G2 to the 30C (V1.2); R37, D2 as in the Q2 network"),
     "Q2_G": (["Q2.1", "Q2.8", "R40.2", "R41.1", "D3.1"], "meas", "gate side of the 30C, 1R0 and 2WF (V1.2)"),
     "U3_E": (["U3.3", "R37.1"], "inf", ""),
-    "U4_E": (["U4.3", "R40.1"], "inf", "R40 in the gate path (V1.2); the emitter inferred"),
+    "U4_E": (["U4.3", "R40.1"], "meas", "U4 pin 3 to the lower end of R40 0 ohm (V1.2)"),
     "U3_K": (["U3.2", "R36.2"], "inf", "as U4"),
     "U4_K": (["U4.2", "R39.2"], "meas", "pin 2 = 511 (V1.2)"),
     "MCU_PA9": (["U12.68", "U11.3"], "code+meas", "driver pin 3 to MCU pin 68"),

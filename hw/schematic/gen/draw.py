@@ -273,7 +273,7 @@ def gate_net(q, rg, rgs, dz, lab, traced):
     s1.wire(d["A"], (xd, yr), (xr, yr))
     s1.inferred = False
     s1.wire(r2["2"], (xr, yr), (pad[0], yr))
-    s1.inferred = True
+    s1.inferred = not traced
     s1.wire(r1["1"], (xg - 6.35, yg))
     s1.inferred = False
     gl(s1, lab, (xg - 6.35, yg), side="left", shape="input")
@@ -387,8 +387,12 @@ down_to(s1, "COM", C11["2"])
 s1.inferred = False
 s1.wire(U2["GND"], (U2["GND"][0] + 2.54, U2["GND"][1]))
 down_to(s1, "COM", (U2["GND"][0] + 2.54, U2["GND"][1]))
-small(s1, U2["IN"][0] + 1.27, U2["IN"][1] - 1.0, "supply not traced")
-cap(s1, U2.x - 8.0, yy - 10.5, "1.25 V reference")
+s1.inferred = True     # to U4 measured, which of its pins not
+s1.wire(U2["IN"], (U2["IN"][0] + 5.08, U2["IN"][1]))
+up_to(s1, "VGATE", (U2["IN"][0] + 5.08, U2["IN"][1]))
+s1.inferred = False
+small(s1, U2["IN"][0] + 8.9, U2["IN"][1] - 1.0, "from U4, sheet 3")
+cap(s1, U2.x - 14.0, yy - 10.5, "1.25 V reference")
 
 # ---- bottom: REFO, AGND, ACM, supplies (typical values of the HY3131 datasheet)
 s1.inferred = True
@@ -471,8 +475,10 @@ def gate_drive(refu, rled, mcu, out, meas):
     s4.inferred = True
     s4.wire(r["1"], (r["1"][0] - 2.54, r["1"][1]))
     down_to(s4, "GND", (r["1"][0] - 2.54, r["1"][1]))
+    s4.inferred = False
     s4.wire(u["4"], (u["4"][0] + 5.08, u["4"][1]))
     up_to(s4, "VGATE", (u["4"][0] + 5.08, u["4"][1]))
+    s4.inferred = not meas
     s4.wire(u["3"], (u["3"][0] + 17.78, u["3"][1]))
     s4.inferred = False
     gl(s4, out, (u["3"][0] + 17.78, u["3"][1]), shape="output")

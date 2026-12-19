@@ -90,6 +90,8 @@ on position 2 (0 Ω each). Position 2 to HY3131 8 (PB5): open.
 | COM jack | HY3131 10 (PB3) | 10 kΩ |
 | U4 (optocoupler next to the board edge) | pin 1 to MCU 98 (PE1); drives Q2 | 0 Ω |
 | U3 | pin 1 to MCU 97 (PE0) | 0 Ω |
+| U4 pin 3 | R40, lower end | 0 Ω |
+| U3 pin 4 | U4 pin 4 | 0 Ω |
 
 ## Frequency input, buzzer, relay driver, reference
 
@@ -108,6 +110,7 @@ on position 2 (0 Ω each). Position 2 to HY3131 8 (PB5): open.
 | U11 pin 4 / pin 1 | K1 pin 1 / pin 8 | 0 Ω |
 | U11 pin 5 | voltage, meter switched on | 3.16 V |
 | MAX6190 pin 6 / pin 4 | HY3131 7 (PB6) / COM | 0 Ω |
-| MAX6190 pin 2 | "+VO" test point | open |
+| MAX6190 pin 2 | "+VO" and VDD test points, HY3131 14 (VDDA) | open |
+| MAX6190 pin 2 | U4 (pin not recorded) | connected |
 | AGND test point | COM jack | 0 Ω |
 | Second photorelay (at the scope shield), LED side | MCU 2 (PE3) | 0 Ω |

@@ -59,8 +59,10 @@ designators are ours; the board has none. How the circuit works:
 - **Isolated supplies.** Parts and wiring inferred from photos of this and
   other units. Which transformer feeds which rail follows from the routed
   slots.
-- **VGATE.** The collector rail of the optocouplers and its reference are not
-  traced.
+- **VGATE** is our name for the common collector rail of the two optocouplers
+  (pins 4, measured). The MAX6190 is fed from U4; that this is pin 4 too is
+  inferred, its other pins being the LED and the gate. Where the rail comes
+  from, its voltage and its reference are not traced.
 
 ## On the board, not in the drawing
 
@@ -80,8 +82,8 @@ designators are ours; the board has none. How the circuit works:
    fits the 1:10.4 ratio of the diode rows (440 kΩ / 47 kΩ).
 3. The coupling capacitor between OP1O and PB4, and the values of C1, C2 and
    C30.
-4. The supply of the MAX6190; the buzzer's other lead.
-5. VGATE, the LDO and the wiring of the isolated supplies.
+4. The buzzer's other lead.
+5. The source and voltage of VGATE, the LDO and the wiring of the isolated supplies.
 6. The wire shunt's resistance and the fuse rating.
 7. The contacts of the second photorelay.
 
@@ -98,4 +100,4 @@ pdftoppm -r 130 -f 2 -l 2 -singlefile -png ../dm40-dmm.pdf ../frontend
 The script compares KiCad's netlist with its own and with the hand-written
 [target netlist](gen/expected.py), which names the evidence for every net, and
 checks the text for overlaps. ERC's remaining errors are the untraced pins
-(PA0, PB5, PB7, MAX6190 IN, buzzer) and one power symbol in the power-flag row.
+(PA0, PB5, PB7, buzzer) and one power symbol in the power-flag row.
