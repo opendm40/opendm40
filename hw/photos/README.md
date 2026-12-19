@@ -38,4 +38,23 @@ Unlike the photos above, they are under this repository's MIT licence.
 | [bottom-input-jacks-and-mosfets.jpg](bottom-input-jacks-and-mosfets.jpg) | Board bottom at the input jacks (V/Ω/Hz, COM, A/mA/µA): two power MOSFETs next to the A jack, MOVs on the V input |
 | [bottom-a-jack-mosfets-ru30j30m-ruh30j51m.jpg](bottom-a-jack-mosfets-ru30j30m-ruh30j51m.jpg) | Close-up of the two MOSFETs at the A jack, marked "RU30J30M 2AD11039" and "RUH30J51M 4AD28989" |
 
+## Board V1.2
+
+Photos of one board marked "DM40 V1.2", taken for this repository in December 2026 (camera metadata removed), under the
+repository's MIT licence. The two whole-board images are mosaics of many photos, warped to a straight-on view: good for
+placement and markings, not for exact dimensions. Designators in the annotated images are those of the
+[reconstructed schematic](../schematic/README.md), not silkscreen. "2nd photorelay" has none: it is not drawn there.
+
+| File | What it shows |
+|---|---|
+| [v12-board-top.jpg](v12-board-top.jpg) | Whole board, top (component side), both shields off |
+| [v12-board-bottom.jpg](v12-board-bottom.jpg) | Whole board, bottom (LCD side) |
+| [v12-board-top-annotated.jpg](v12-board-top-annotated.jpg) | Multimeter area and isolation strip with the schematic's designators |
+| [v12-bottom-annotated.jpg](v12-bottom-annotated.jpg) | Bottom at the jacks with designators: D1, Q1, Q2, wire shunt ends |
+| [v12-v-input-relay-photorelays.jpg](v12-v-input-relay-photorelays.jpg) | V/Ω input: three varistors, 1 kΩ 2 W, PTC "MZ6", two 220 kΩ mini-MELFs, HFD4/3-LS, the FMMT619 pair, the photorelay "174 1053H" and the relay driver |
+| [v12-divider-hy3131.jpg](v12-divider-hy3131.jpg) | TC1746B6 divider, HY3131, MAX6190, test points PB2, PB4..PB7, AGND |
+| [v12-current-input-shunts-fuse.jpg](v12-current-input-shunts-fuse.jpg) | A input: fuse, 47 Ω MELF, "R500", wire shunt, one gate network |
+| [v12-bottom-jacks-mosfets.jpg](v12-bottom-jacks-mosfets.jpg) | Bottom at the jacks without labels: S6694, RU30J30M, SMB diode "KE" |
+| [v12-isolation-strip.jpg](v12-isolation-strip.jpg) | Isolation strip: LT61-117, LT61-113, CA-IS3741HW, two optocouplers, the 4.9152 MHz crystal |
+
 How these photos are used: [../README.md](../README.md).

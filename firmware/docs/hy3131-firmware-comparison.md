@@ -174,7 +174,8 @@ connect the input and divider foot to FB.
   chopped) and reads SENSE − PB5 on the higher ranges with SMODE 0x24 (SVSO1 on
   the bus); Hycon, Digilent and OWON read SENSE − RLU directly on every range,
   121GW SENSE − PB3, Temco and Keysight OP1O − RLU.
-- DM40 1000 V closes PS5 and PS4 together (two taps in parallel); Hycon and
+- DM40 1000 V closes PS5 and PS4 together (two taps in parallel;
+  [why that still gives /10 000](../../hw/README.md#divider-star-and-the-1000-v-range)); Hycon and
   121GW close PS4 alone. DM40 also closes DS0 with FS0, and DS9 with FS9 on
   the ranges from 60 V.
 - SFT1: DM40 and Keysight open, OWON 0 (XDM1041 10 k), Hycon / Digilent / Temco 100 k.

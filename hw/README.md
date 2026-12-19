@@ -18,7 +18,9 @@ chain: see [firmware/docs/native-boot.md](../firmware/docs/native-boot.md) (and
 repo, cloned into `stock/re/` by those with access
 ([firmware/README.md](../firmware/README.md#stock-firmware-analysis-private)).
 
-No schematic of the DM40 is public. Facts without a mark are stated by the
+Alientek publishes no schematic. A reconstructed one of the multimeter part, from a board marked V1.2, is in
+[schematic/](schematic/README.md) ([PDF](schematic/dm40-dmm.pdf)); designators on this page (R1, K1, U9 ...) are
+that schematic's, not silkscreen. Facts without a mark are stated by the
 source after them; the rest are marked *inferred* or listed under
 [Unknowns](#unknowns). The pointer after a fact
 says where to check it: stock code (RE headers in
@@ -66,18 +68,21 @@ Two teardown sources for the scope and generator parts:
 - [USB](#usb)
 - [Bluetooth](#bluetooth)
 - [DMM front end (HY3131)](#dmm-front-end-hy3131)
+  - [Divider star and the 1000 V range](#divider-star-and-the-1000-v-range)
   - [Measured node behaviour](#measured-node-behaviour)
 - [Oscilloscope](#oscilloscope)
 - [Generator](#generator)
 - [Power and battery](#power-and-battery)
 - [Pin table](#pin-table)
 - [Models DM40A / B / C](#models-dm40a--b--c)
+- [Hardware revisions: V1.2 and earlier photos](#hardware-revisions-v12-and-earlier-photos)
 - [Unknowns](#unknowns)
 
 ## Block diagram
 
 The DMM part is galvanically isolated from the rest of the meter. The barrier
-is the [CA-IS3741](datasheets/chipanalog-ca-is374x-v1.08.pdf) digital isolator (SPI), the optocouplers and the two
+is the [CA-IS3741](datasheets/chipanalog-ca-is374x-v1.08.pdf) digital isolator (SPI), two optocouplers (shunt MOSFET drive), the
+photorelay of the Hz input, the coil-to-contact gap of the relay K1 and the two
 [VPS8504B](datasheets/vpsc-vps8504b-cn.pdf) + LT61 isolated supplies (markings in [Main parts](#main-parts), photos in
 [Isolation boundary](#isolation-boundary)). Everything else shares one ground.
 
@@ -96,7 +101,7 @@ DMM front end is a simplified schematic with its own legend. Sources and
 
 **DMM front end (isolated).**
 
-<img src="diagrams/dmm_frontend.svg" width="900" alt="Schematic: HY3131 with the V/ohm input (PTC, MOV, HFD4/3-LS relay, TC1746B6 divider taps), the shunt chain with the RUH30J51M MOSFETs and taps PB1 / PB2 / PB3, MAX6190 on PB6, the crystal, and the parts crossing the isolation barrier">
+<img src="diagrams/dmm_frontend.svg" width="900" alt="Schematic: HY3131 with the V/ohm input (1 k, PTC, varistors, HFD4/3-LS relay, TC1746B6 divider star), the shunt chain 47 ohm, 0.5 ohm, wire shunt with two MOSFET pairs and taps PB1 / PB2 / PB3, MAX6190 on PB6, the crystal, and the parts crossing the isolation barrier">
 
 The same as text:
 
@@ -111,20 +116,20 @@ The same as text:
   PC6 at 50 MHz; generator: DAC0 PA4 or TIM12 PB14 -> SGM3157 (PB12) ->
   TPH2501 buffer -> 49.9 ohm -> GEN jack (*inferred*, [Generator](#generator)); rails PE2 (to the isolated supplies) and PC4 (scope / generator).
 - Isolation barrier: CA-IS3741 carries SPI2
-  (PC10..PC12 + CS PD2); optocouplers (2 x EL3H7, 2 x "174 F163H") carry the drive of PA9 / PA10 (relay)
-  and PE0 / PE1 (shunt MOSFETs) (*inferred*); 2 x VPS8504B with LT61-117 /
+  (PC10..PC12 + CS PD2); 2 x EL3H7 optocouplers carry PE0 / PE1 (shunt MOSFETs); a "174" photorelay (PC7)
+  switches the Hz input; the relay coil is driven on the MCU side (PA9 / PA10); 2 x VPS8504B with LT61-117 /
   LT61-113 transformers supply the DMM side.
 - DMM (isolated, shielded): [HY3131](datasheets/hycon-hy3131-datasheet-v10.pdf) with 4.9152 MHz crystal, [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf)
   1.25 V reference, 10 M divider with taps (TC1746B6 on B / C, discrete on
-  A), [HFD4/3-LS](datasheets/hongfa-hfd4.pdf) latching relay, V/Ω input network (PTC, MOVs), fuse and shunt
-  chain 10 mΩ + 0.5 Ω + 47.5 Ω with RUH30J51M MOSFETs; jacks V/Ω, COM,
+  A), [HFD4/3-LS](datasheets/hongfa-hfd4.pdf) latching relay, V/Ω input network (1 kΩ, PTC, varistors), fuse and shunt
+  chain 47 Ω + 0.5 Ω + wire shunt with two MOSFET pairs; jacks V/Ω, COM,
   A/mA/µA.
 
 ### Isolation boundary
 
 ![Isolation strip: CA-IS3741HW, LT61 transformers with VPS8504B drivers, optocouplers, relay, HY3131 shield can](photos/dmm-isolation-hy3131-shield-area.jpg)
 
-*The isolation strip: CA-IS3741HW, LT61-117 / LT61-113 with VPS8504B drivers, EL3H7 and "174 F163H" optocouplers, HFD4/3-LS relay, HY3131 shield can, CHA / GEN jacks.*
+*The isolation strip: CA-IS3741HW, LT61-117 / LT61-113 with VPS8504B drivers, EL3H7 optocouplers, "174 F163H" photorelay, HFD4/3-LS relay, HY3131 shield can, CHA / GEN jacks.*
 
 ![Two VPS8504B drivers under the LT61 transformers](photos/isolated-supply-vps8504b-lt61.jpg)
 
@@ -132,7 +137,7 @@ The same as text:
 
 The DMM part ([HY3131](datasheets/hycon-hy3131-datasheet-v10.pdf), reference, divider, relay, shunts, banana jacks)
 is galvanically isolated from the rest of the meter through the
-[CA-IS3741](datasheets/chipanalog-ca-is374x-v1.08.pdf) digital isolator, the optocouplers and the
+[CA-IS3741](datasheets/chipanalog-ca-is374x-v1.08.pdf) digital isolator, the optocouplers, the photorelay U9, the relay K1 and the
 [VPS8504B](datasheets/vpsc-vps8504b-cn.pdf) + LT61 isolated supplies. Everything else (MCU, USB, battery,
 scope, generator) shares one ground.
 
@@ -153,15 +158,17 @@ scope, generator) shares one ground.
 | Bluetooth | Jieli BP2A838-20A2, 24 MHz crystal, PCB meander antenna | BOM (custom Jieli chip, no public datasheet); antenna and 24.000 MHz crystal next to a chip with the Jieli logo in [main-board-mcu-gd32f427.jpg](photos/main-board-mcu-gd32f427.jpg) |
 | DMM front end | Hycon [HY3131](datasheets/hycon-hy3131-datasheet-v10.pdf) | code (register protocol, `stock/re/analysis/hy3131_v2_6.h`); the chip itself is under the shield can (4.9152 MHz crystal and VDD/VSS silkscreen next to it in [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg)) |
 | HY3131 crystal | 4.9152 MHz | photo and stock constant 4915.2 (`stock/re/analysis/hy3131_v2_6.h`) |
-| Voltage reference | [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf) (1.25 V, 5 ppm/°C) on HY3131 PB6 | BOM only for the part (placement: see [Unknowns](#unknowns)); the 1.25 V value matches the stock scaling ([`emu/hy3131/RESEARCH.md`](../emu/hy3131/RESEARCH.md) 7) |
-| Divider network | TC1746B6 (B / C), 0.1 %, 10 ppm/°C; discrete resistors on the A | BOM only; chat reports [#25087](https://t.me/S2084K/25087), [#51830](https://t.me/S2084K/51830) ([`firmware/docs/user-feedback.md`](../firmware/docs/user-feedback.md) 12) |
+| Voltage reference | [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf) (1.25 V, 5 ppm/°C) on HY3131 PB6 | marking "MAX6190 AESA" in [dmm-area-max6190-shunt-fuse.jpg](photos/dmm-area-max6190-shunt-fuse.jpg); output on PB6 measured (V1.2); the 1.25 V value matches the stock scaling ([`emu/hy3131/RESEARCH.md`](../emu/hy3131/RESEARCH.md) 7) |
+| Divider network | TC1746B6 (B / C), 0.1 %, 10 ppm/°C; discrete resistors on the A | marking in [v12-divider-hy3131.jpg](photos/v12-divider-hy3131.jpg), discrete MELFs in [dmm-area-max6190-shunt-fuse.jpg](photos/dmm-area-max6190-shunt-fuse.jpg); tolerance and drift from the BOM; chat reports [#25087](https://t.me/S2084K/25087), [#51830](https://t.me/S2084K/51830) ([`firmware/docs/user-feedback.md`](../firmware/docs/user-feedback.md) 12) |
 | Digital isolator | Chipanalog [CA-IS3741HW](datasheets/chipanalog-ca-is374x-v1.08.pdf) | marking in photos [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg), [main-board-mcu-gd32f427.jpg](photos/main-board-mcu-gd32f427.jpg) |
-| Isolated supplies | 2 x [VPS8504B](datasheets/vpsc-vps8504b-cn.pdf) push-pull driver + transformers LT61-117 and LT61-113; micropower (hundreds of mW, BOM) | markings in photos [isolated-supply-vps8504b-lt61.jpg](photos/isolated-supply-vps8504b-lt61.jpg), [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
-| Optocouplers | 2 x EL3H7, 2 x "174 F163H" | what they carry is *inferred*: the BOM guesses the HY3131 INT plus the relay and MOSFET drive; see [Unknowns](#unknowns). BOM; the "174 F163H" (4-pin) next to the relay and the EL3H7 (marked "D424 EL3H7") are in [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
+| Isolated supplies | 2 x [VPS8504B](datasheets/vpsc-vps8504b-cn.pdf) push-pull driver + transformers LT61-117 and LT61-113; LT61-117 makes the 5.1 V gate-drive rail above COM (measured, V1.2), LT61-113 the HY3131 supply (*inferred*); micropower (hundreds of mW, BOM) | markings in photos [isolated-supply-vps8504b-lt61.jpg](photos/isolated-supply-vps8504b-lt61.jpg), [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
+| Optocouplers | 2 x EL3H7 (marked "D424 EL3H7") | drive the gates of the shunt MOSFETs from a 5.1 V rail above COM, LEDs on PE0 / PE1 (measured, V1.2); photo [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
+| Photorelays | 2 parts marked "174" ("174 F163H"; "174 1053H" on V1.2), TLP174 type (*inferred*) | U9, next to the relay, connects the Hz input to HY3131 CNT, LED on PC7 (measured, V1.2). The second, at the scope shield, has its LED on PE3 (measured, V1.2), the scope's AC / DC coupling signal; not in the schematic |
+| Relay driver | SOT-23-6 next to the relay, marking "212?" on V1.2 | inputs on PA9 / PA10, outputs on the relay coil (measured, V1.2); part not identified |
 | DMM relay | Hongfa [HFD4/3-LS](datasheets/hongfa-hfd4.pdf) (DPDT, 3 V, latching per BOM) | marking in photos [input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg), [relay-hfd4-and-varistor-closeup.jpg](photos/relay-hfd4-and-varistor-closeup.jpg); review |
-| Input protection | varistors 07D681K (680 V), blue disc parts, 2 W wirewound/film resistors; FMMT619 pair (*inferred*, chat report [#41820](https://t.me/S2084K/41820)) | photos ([relay-hfd4-and-varistor-closeup.jpg](photos/relay-hfd4-and-varistor-closeup.jpg), [input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg)); which disc is a PTC and which a MOV is *inferred* from the markings |
-| Current shunts | 10 mohm (wire shunt), 0.5 ohm (SMD 2512 "R500"), 47 ohm (MELF 0207, *inferred*; uA shunt 0.5 + 47 = 47.5 ohm) | 0.5 ohm: marking in [input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg); values from the stock scaling and opendm40 checks (below) |
-| Current range MOSFETs | RUH30J51M dual N-MOSFET, 30 V / 50 A, and a second MOSFET marked RU30J30M (not in the BOM); switch the current ranges inside the one A jack | BOM for the RUH30J51M; both markings on the board bottom next to the A jack in [bottom-a-jack-mosfets-ru30j30m-ruh30j51m.jpg](photos/bottom-a-jack-mosfets-ru30j30m-ruh30j51m.jpg); what the RU30J30M switches is *inferred* |
+| Input protection | 3 varistors 07D681K (680 V), a PTC disc, a 1 kΩ 2 W resistor, two [FMMT619](datasheets/diodes-fmmt619.pdf) as a clamp | photos ([v12-v-input-relay-photorelays.jpg](photos/v12-v-input-relay-photorelays.jpg), [relay-hfd4-and-varistor-closeup.jpg](photos/relay-hfd4-and-varistor-closeup.jpg)); wiring measured on V1.2 ([DMM front end](#dmm-front-end-hy3131)); FMMT619: marking "619" in [input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg), chat report [#41820](https://t.me/S2084K/41820) |
+| Current shunts | 10 mohm (wire shunt), 0.5 ohm (SMD 2512 "R500"), 47 ohm (MELF 0207 by size; uA shunt 0.5 + 47 = 47.5 ohm) | 0.5 ohm: marking in [input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg); 47 ohm measured in circuit (V1.2); 10 mohm from the stock scaling (below) |
+| Current range MOSFETs | [RU30J30M](datasheets/ruichips-ru30j30m.pdf) dual N-MOSFET for the mA range, and a second dual for the A range: RUH30J51M, 30 V / 50 A, on the earlier photos, S6694 (maker and data unknown) on V1.2 | markings in [bottom-a-jack-mosfets-ru30j30m-ruh30j51m.jpg](photos/bottom-a-jack-mosfets-ru30j30m-ruh30j51m.jpg) and [v12-bottom-jacks-mosfets.jpg](photos/v12-bottom-jacks-mosfets.jpg); RUH30J51M data from the BOM; what each one switches: measured on V1.2 ([DMM front end](#dmm-front-end-hy3131)) |
 | Fuse | ceramic cartridge in clips, next to the A jack | photo [input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg) and [opened-case-overview.jpg](photos/opened-case-overview.jpg); one 10 A ceramic fuse for all shunts by the Alientek DM40 manual (not in the repo) |
 | Scope ADC | 3PEAK [3PA1030](datasheets/3peak-3pa1030-reva1.pdf), 10 bit, 50 MSPS, parallel | BOM; 10-bit parallel bus on PB0..PB9 in code ([`firmware/src/scope.rs`](../firmware/src/scope.rs)) |
 | Scope gain mux | [HC4051](datasheets/ti-cd74hc4051-schs122o.pdf) (header says "HCF4051") | BOM, `stock/re/analysis/scope_gen_v2_6.h` |
@@ -299,11 +306,9 @@ NM25Q128 and its unit's volume format are *unknown*.
   200 MHz / 5 / 11200 = 3.57 kHz, loudness = duty
   (`stock/re/analysis/lcd_buzzer_v2_6.h`, opendm40 [`app.rs`](../firmware/src/app.rs)). The continuity / diode beep is not
   made by the MCU: the stock only toggles the [HY3131](datasheets/hycon-hy3131-datasheet-v10.pdf) CMP pin buffer (ENPCMPO),
-  so the HY3131 comparator output drives the buzzer stage (*inferred*,
-  [`firmware/docs/parity.md`](../firmware/docs/parity.md)). The only buzzer-like part in
-  the photos is a magnetic buzzer in the DMM area next to the HY3131 can
-  ([dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg)); how PA7 reaches it across the
-  isolation is unknown.
+  so the HY3131 comparator output drives a buzzer of its own: CMP -> 1 kΩ -> an NPN marked
+  "J3Y" -> the buzzer next to the HY3131, all on the isolated side (measured, V1.2). A second buzzer sits by the
+  debug header on the MCU side ([v12-board-top.jpg](photos/v12-board-top.jpg)); PA7 drives that one (*inferred*).
 
 ## Debug header and hardware recovery
 
@@ -432,18 +437,36 @@ array does nothing measurable ([`firmware/docs/hy3131-frontend-2026-10-26.md`](.
 
 | MCU pin | Function | Notes |
 |---|---|---|
-| PA9 / PA10 | [HFD4/3-LS](datasheets/hongfa-hfd4.pdf) latching relay, 10 ms pulse. Arg 0: PA10 = 1, PA9 = 0; arg 1: PA10 = 0, PA9 = 1 | V/A path vs the ohm / mV network. One latching relay with a single coil driven in either polarity is *inferred* from the drive pattern (one relay in the photos; the BOM says DPDT, 3 V, latching); the drive crosses the isolation (optocouplers, *inferred*) |
-| PE0 / PE1 | shunt MOSFETs: PE0 = 1 -> A (10 mohm), PE1 = 1 -> mA (0.5 ohm), both 0 -> uA (47.5 ohm chain) | the resting state in every non-current mode is both 0 (the stock rows in [`hy3131_tables.rs`](../firmware/src/hy3131_tables.rs); a user report, [#59918](https://t.me/S2084K/59918)) |
-| PC7 | 1 only in the frequency mode (mode 14) | what it switches is unknown |
+| PA9 / PA10 | [HFD4/3-LS](datasheets/hongfa-hfd4.pdf) latching relay K1, 10 ms pulse. Arg 0: PA10 = 1, PA9 = 0 (reset); arg 1: PA10 = 0, PA9 = 1 (set) | reset = V / A, set = the ohm / mV network. A SOT-23-6 driver on the MCU side drives the single 90 Ω coil in either polarity; no optocoupler in this path (V1.2) |
+| PE0 / PE1 | shunt MOSFETs: PE0 = 1 -> A (10 mohm), PE1 = 1 -> mA (0.5 ohm), both 0 -> uA (47.5 ohm chain) | each through an EL3H7 to the gates of one MOSFET pair (V1.2). The resting state in every non-current mode is both 0 (the stock rows in [`hy3131_tables.rs`](../firmware/src/hy3131_tables.rs); a user report, [#59918](https://t.me/S2084K/59918)) |
+| PC7 | 1 only in the frequency mode (mode 14) | LED of the photorelay U9: connects the V/Ω input (PTC, K1, 100 Ω) through a capacitor to HY3131 CNT (V1.2) |
 
 ![HFD4/3-LS relay and a 07D681K varistor](photos/relay-hfd4-and-varistor-closeup.jpg)
 
 *Input network: HFD4/3-LS relay and a 07D681K (680 V) varistor.*
 
-**Input network (HY3131 pins, *inferred* from the stock rows and scaling):**
+![V1.2 multimeter area with the schematic's designators](photos/v12-board-top-annotated.jpg)
+
+*V1.2 board, top, with the designators of the [schematic](schematic/README.md).*
+
+**V/Ω input wiring** (continuity on a V1.2 board, readings in [schematic/measurements.md](schematic/measurements.md)):
+
+- Three branches start at the V/Ω jack; no varistor is on the jack itself:
+  - R3 (1 kΩ 2 W) to the 10 M divider top, to R1 (30 kΩ) / C1 on PA9 and to varistor RV2;
+  - the PTC RT1 (1.31 kΩ in circuit) to K1 pin 3;
+  - R65 + R63 (2 x 220 kΩ) to K1 pin 6 and varistor RV3.
+- The far ends of RV2 and RV3 join, and RV1 goes from there to COM, so two 680 V
+  varistors are in series on either path.
+- K1 set: the PTC reaches the clamp (two FMMT619, B and C joined, back to back to COM) and through R61 (100 Ω)
+  HY3131 RLD; R65 + R63 reach PB0. K1 reset opens both.
+- PB8 has 47 kΩ to COM (measured, V1.2).
+- OP1 and OP2 each have 10 kΩ from the inverting input to COM and 91 kΩ to the output: ×10.1. PB4 has 1 MΩ to
+  COM (measured, V1.2).
+
+**HY3131 input pins** (*inferred* from the stock rows and scaling unless a measurement is named):
 
 - V/ohm input through a 10 M divider with taps: /10 on HY3131 PA7, /100 PA6,
-  /1000 PA5, /10000 PA4 + PA5; the buffered input appears as SENSE
+  /1000 PA5, /10000 PA4 + PA5 ([why both](#divider-star-and-the-1000-v-range)); the buffered input appears as SENSE
   ([`power-meter-and-misconnect.md`](../firmware/docs/power-meter-and-misconnect.md) 3.1, [`RESEARCH.md`](../emu/hy3131/RESEARCH.md) 7). The taps follow the
   datasheet's 10 M / 1.111 M / 101.01 k / 10.01 k / 1 k network.
 - Ohm: OP3 drives reference resistors on HY3131 PA2..PA7 (Rref 1 k .. 63 M per
@@ -460,7 +483,7 @@ array does nothing measurable ([`firmware/docs/hy3131-frontend-2026-10-26.md`](.
   the 600 Ω default value on 60 Ω (*inferred*). *Inferred* from the drops:
   only 600 Ω is limited by OP3; above it the ~2 V source behind Rref sets
   the current. Diode test 0.756 mA, open-circuit 3.23 V (measured on one unit, the RLD current-source path; device check).
-- Diode: OP3 source with the 900 k / 100 k divider on HY3131 PB0 / PB8.
+- Diode: OP3 source with the divider on HY3131 PB0 / PB8 (440 k / 47 k on V1.2, about 1:10.4; 900 k / 100 k on the Hycon board).
 - Capacitance: RC relaxation (R = 1020 k .. 1.5 k) or constant-current ramp
   switched on HY3131 PA4..PA7.
 - mV: OP1+ on RLU (the stock DC mV rows), OP1 x10 on 60 mV, x1 on 600 mV,
@@ -484,8 +507,8 @@ array does nothing measurable ([`firmware/docs/hy3131-frontend-2026-10-26.md`](.
   | AC V | FS1, PS6 SS6, FS9 PS8 | as r0 | FS1, PS5 SS5, FS9 PS8 | FS1, PS5 SS5 PS4 SS4, FS9 PS8 |
   | DC V | DS0 FS0, PS7 SS7, FS9 PS8 | DS0 FS0, PS6 SS6, DS9 FS9 PS8 | DS0 FS0, PS5 SS5, DS9 FS9 PS8 | DS0 FS0, PS5 SS5 PS4 SS4, DS9 FS9 PS8 |
 
-  AC V r0 and r1 share the tap and differ in the OP1 gain (R25). What the PA9 network is on the
-  DM40 is not known (APD-DMM003 §4 shows 30 k + 5 pF on PA9 for the AC V compensation). Clearing
+  AC V r0 and r1 share the tap and differ in the OP1 gain (R25). The PA9 network is
+  30 kΩ in series with a capacitor, value not read (V1.2; APD-DMM003 §4 shows 30 k + 5 pF for the AC V compensation). Clearing
   FS9 in the AC V rows raises the HF response by the same amount on the 6 V and 600 V taps
   (+3.5 % RMS of a square at 5 kHz, +17 % at 20 kHz), so its element does not load the tap
   (*inferred*); the ACC array (R30, SMODE5 set in the AC V rows) changes nothing measurable
@@ -497,19 +520,33 @@ array does nothing measurable ([`firmware/docs/hy3131-frontend-2026-10-26.md`](.
 
 **Current path.** One A jack for A / mA / uA (silkscreen "A/mA/uA"); the
 MOSFETs switch the range, not the user (chat report [#26977](https://t.me/S2084K/26977)). Series chain
-from the A jack: fuse -> 10 mohm -> 0.5 ohm -> 47 ohm -> COM, with PE0 / PE1
-MOSFETs shorting the lower parts (*inferred* from the mode table;
-[`sentinel.rs`](../firmware/src/sentinel.rs) fuse check, [`power-meter-and-misconnect.md`](../firmware/docs/power-meter-and-misconnect.md) 4.1 / 4.8).
-Measurement nodes: HY3131 PB2 = top of the 10 mohm element (every A-jack
-current passes it), PB1 = the node between 10 mohm and 0.5 ohm, PB3 = the low
-side at COM (*inferred*: with PE1 shorting the 47 ohm resistor, PB1 - PB3
-reads 0.5 ohm in mA and 0.5 + 47 = 47.5 ohm in uA, the stock's two shunt
-values). Shunt values: 0.5 ohm from the "R500" marking; 10 mohm and
-47.5 ohm (0.5 + 47) *inferred* from the stock scaling and the opendm40 fuse check, which
+from the A jack: fuse -> 47 ohm (R30) -> 0.5 ohm (R31) -> wire shunt (R32) -> COM (measured, V1.2). Two MOSFET pairs
+bypass its upper part; in each, two N-MOSFETs with joined gates sit anti-parallel between the same two nodes (Q1's
+internal structure is *inferred*):
+
+| Pair | Across | On when | Gate drive |
+|---|---|---|---|
+| Q2, RU30J30M | 47 ohm | PE1 = 1 (mA) | EL3H7 U4 |
+| Q1, S6694 (V1.2) / RUH30J51M (earlier photos) | 47 + 0.5 ohm | PE0 = 1 (A) | EL3H7 U3 |
+
+An SMB diode marked "KE" (D1, *inferred* to be a TVS) is also across 47 + 0.5 ohm.
+Measurement nodes, each through 10 kohm (measured, V1.2): HY3131 PB1 = the fuse end
+of the chain, PB2 = the node between 0.5 ohm and the wire shunt, PB3 = COM. Every A-jack current passes the
+wire shunt, so PB2 - PB3 sees it in every range; PB1 - PB3 reads
+47.5 ohm in uA and 0.5 ohm in mA. In mA the on-resistance of Q2 is inside the PB1 - PB3 loop. Shunt values: 0.5 ohm from
+the "R500" marking, 47 ohm measured in circuit; the wire shunt's 10 mohm is
+*inferred* from the stock scaling. The opendm40 fuse check
 reads ~48 ohm A-COM through the whole chain on the device
-([`sentinel.rs`](../firmware/src/sentinel.rs)). The 10 mohm element is the bent
-copper-coloured wire bridge between the jacks in
-[input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg) (*inferred*).
+([`sentinel.rs`](../firmware/src/sentinel.rs)). The wire shunt is the bent
+copper-coloured bridge between the jacks.
+
+![V1.2 current input: fuse, 47 ohm MELF, R500, wire shunt](photos/v12-current-input-shunts-fuse.jpg)
+
+*V1.2 current input, top: fuse, 47 Ω MELF, "R500", wire shunt.*
+
+![V1.2 bottom at the jacks: D1, Q1 S6694, Q2 RU30J30M](photos/v12-bottom-annotated.jpg)
+
+*V1.2 current input, bottom: D1 "KE", Q1 S6694, Q2 RU30J30M.*
 
 | Range | Shunt | Burden at full scale (*inferred*) |
 |---|---|---|
@@ -518,11 +555,11 @@ copper-coloured wire bridge between the jacks in
 | uA | 0.5 + 47 = 47.5 ohm | ~0.19 V |
 
 The 47 ohm part is the blue MELF resistor between "R500" and the fuse in
-[input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg) (*inferred* from its position).
+[input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg).
 Scaled against the 2512 "R500" next to it (6.4 x 3.2 mm), its body is about
 5.5 x 2 mm: a MELF 0207, a size usually rated 0.4..1 W depending on the
 series (*inferred*). Its colour bands read yellow-violet-black-brown, i.e.
-47 ohm 1 % (*inferred* from the photo). With the 0.5 ohm above it this gives
+47 ohm 1 % (*inferred* from the photo). With the 0.5 ohm below it this gives
 the stock's 47.5 ohm uA shunt.
 
 **No jack sensing.** The DM40 has no jack sense switches or pins: the stock
@@ -531,6 +568,31 @@ through the shunt node (HY3131 PB1 comparator) and the divider tap
 ([`sentinel.rs`](../firmware/src/sentinel.rs), [`power-meter-and-misconnect.md`](../firmware/docs/power-meter-and-misconnect.md) 4.1). A blown fuse cannot be
 seen by the meter (the A side of the fuse has no path into the chip); opendm40's
 "Fuse check" measures A-COM in ohm mode instead.
+
+### Divider star and the 1000 V range
+
+The taps are a star: ~1 k / 10 k / 100 k / 1.1 M from PA4 / PA5 / PA6 / PA7 to the common
+node RLU. On V1.2 adjacent leads read 11 k / 110 k / 1.2 M, the sums of two legs; a ladder would read
+9 k / 90 k / 0.9..1.0 M.
+
+The stock 1000 V rows close PA4 and PA5 together. In a star that is 1 k || 10 k = 909 Ω, about /11 000, so with the
+firmware's constant of 10 000 the factory gain factor would have to be ~1.10. In the calibration records of four units it is 0.990..1.000:
+
+| Unit | 1000 V factor, DC V / AC V | 1000 V to 60 V ratio, DC V / AC V |
+|---|---|---|
+| DM40A | 0.990 / 0.998 | 0.9823 / 0.9823 |
+| DM40C, hardware V1.2 | 0.996 / 1.001 | 0.9900 / 0.9899 |
+| DM40C | 0.996 / 0.999 | 0.9893 / 0.9893 |
+| DM40C | 1.000 / 1.004 | 0.9914 / 0.9915 |
+
+A resistance of 90..110 Ω in series with the star common explains it: 909 + ~100 Ω = ~1.01 k, close to /10 000.
+*Inferred* cause: the HY3131's internal switch SMODE<5> from RLU to AGND, closed in the AC V and DC V rows
+([datasheet](datasheets/hycon-hy3131-datasheet-v10.pdf) 12.2, which gives no resistance for it). Consequences, also *inferred*:
+
+- About 10 % of the 1000 V reading and 1 % of the 600 V reading drop across this switch, so these ranges should drift
+  with the chip temperature more than 6 V and 60 V. Not measured.
+- AC V (against AGND) and DC V (against PB5) have the same ratios, so PB5 is at AGND level in the DC V rows, not at RLU.
+  Its wiring is not traced; RLU to PB5 is open (measured, V1.2).
 
 ### Measured node behaviour
 
@@ -754,8 +816,8 @@ opendm40 or stock code that drives the pin.
 | PA6 | TIM13_CH1 (AF9) backlight PWM 20 kHz | out | [`board.rs`](../firmware/src/board.rs) |
 | PA7 | TIM14_CH1 (AF9) buzzer | out | `stock/re/analysis/lcd_buzzer_v2_6.h` |
 | PA8 | I2C2 SCL, touch (AF4) | od | [`touch.rs`](../firmware/src/touch.rs) |
-| PA9 | DMM relay drive (pulse) | out | [`dmm.rs`](../firmware/src/dmm.rs) |
-| PA10 | DMM relay drive (pulse) | out | [`dmm.rs`](../firmware/src/dmm.rs) |
+| PA9 | DMM relay K1 set (ohm / mV), pulse | out | [`dmm.rs`](../firmware/src/dmm.rs) |
+| PA10 | DMM relay K1 reset (V / A), pulse | out | [`dmm.rs`](../firmware/src/dmm.rs) |
 | PA11 | USB DM (AF10) | io | [`usb.rs`](../firmware/src/usb.rs) |
 | PA12 | USB DP (AF10) | io | [`usb.rs`](../firmware/src/usb.rs) |
 | PA13 / PA14 | SWD (pads "D" / "C") | io | debug header |
@@ -772,7 +834,7 @@ opendm40 or stock code that drives the pin.
 | PC4 | scope / generator analog rail | out | [`scope.rs`](../firmware/src/scope.rs) |
 | PC5 | ADC0 ch15, battery / 2 | analog | [`power.rs`](../firmware/src/power.rs) |
 | PC6 | TIM8_CH1 (AF3) 50 MHz scope ADC clock | out | [`scope.rs`](../firmware/src/scope.rs) |
-| PC7 | DMM frequency mode (1 only in mode 14) | out | [`dmm.rs`](../firmware/src/dmm.rs); function unknown |
+| PC7 | Hz input photorelay U9: 1 = V/Ω input to HY3131 CNT (only in mode 14) | out | [`dmm.rs`](../firmware/src/dmm.rs); wiring measured on V1.2 |
 | PC8 | TIM3_CH3 (AF2) scope offset PWM | out | [`scope.rs`](../firmware/src/scope.rs) |
 | PC9 | I2C2 SDA, touch (AF4) | od | [`touch.rs`](../firmware/src/touch.rs) |
 | PC10 | SPI2 SCK -> [HY3131](datasheets/hycon-hy3131-datasheet-v10.pdf) (AF6) | out | [`hy3131.rs`](../firmware/src/hy3131.rs) |
@@ -788,8 +850,8 @@ opendm40 or stock code that drives the pin.
 | PD7 | FSMC NE1 (LCD CS) | out | [`board.rs`](../firmware/src/board.rs) |
 | PD11 | FSMC A16 = LCD RS | out | [`board.rs`](../firmware/src/board.rs) |
 | PD12 / PD13 | scope 4051 select bits | out | [`scope.rs`](../firmware/src/scope.rs) |
-| PE0 | A shunt MOSFET (10 mohm) | out | [`dmm.rs`](../firmware/src/dmm.rs) |
-| PE1 | mA shunt MOSFET (0.5 ohm) | out | [`dmm.rs`](../firmware/src/dmm.rs) |
+| PE0 | A range: optocoupler U3 -> MOSFET pair across 47 + 0.5 ohm | out | [`dmm.rs`](../firmware/src/dmm.rs) |
+| PE1 | mA range: optocoupler U4 -> MOSFET pair across 47 ohm | out | [`dmm.rs`](../firmware/src/dmm.rs) |
 | PE2 | DMM analog rail / power hold | out | [`boot.rs`](../firmware/src/boot.rs) |
 | PE3 | scope coupling, 1 = DC, 0 = AC | out | `stock/re/analysis/scope_gen_ui_v2_6.h` |
 | PE4 | SPI1 CS, flash | out | [`spiflash.rs`](../firmware/src/spiflash.rs) |
@@ -815,9 +877,45 @@ header's RX pad), PB13, PC1, PC15. Whether they are connected is unknown.
   dated 2025-02-10) has shield cans and a foil-lined back cover (photos,
   [`user-feedback.md`](../firmware/docs/user-feedback.md) 12).
 
+## Hardware revisions: V1.2 and earlier photos
+
+The V1.2 board carries its version on the silkscreen: "V1.2" under the maker's logo on the top, "DM40 V1.2" on the
+bottom. The earlier photos ([photos/README.md](photos/README.md)) show two units, a DM40A and the DM40C of the
+mysku.club review. The visible parts of their boards have the logo but no version next to it, so their revision is *unknown*.
+
+| V1.2 top | V1.2 bottom |
+|---|---|
+| ![V1.2 board, top](photos/v12-board-top.jpg) | ![V1.2 board, bottom](photos/v12-board-bottom.jpg) |
+
+**Seen on the photos of both.** The placement in the multimeter area and the routed isolation slots look alike; these parts differ:
+
+| Place | Earlier photos | V1.2 |
+|---|---|---|
+| A-range MOSFET pair (Q1) | RUH30J51M | S6694 |
+| V jack to K1 (R65, R63) | two 1206 chips "4533" (453 kΩ by the marking) | two mini-MELFs, 220 kΩ each (measured) |
+| PTC disc (RT1) | orange | green, marked "MZ6" |
+| Photorelay U9 | "174 F163H" | "174 1053H" |
+| Divider | DM40A: discrete MELFs | TC1746B6 |
+
+A different part can also be a purchasing choice within one revision.
+
+**Corrections of earlier statements on this page.** Those were inferred; the readings are from a V1.2 board
+only, and earlier boards are not checked, so this is not a list of revision differences:
+
+| Subject | Was | V1.2 reading |
+|---|---|---|
+| Current chain from the A jack | fuse, 10 mΩ, 0.5 Ω, 47 Ω, COM | fuse, 47 Ω, 0.5 Ω, wire shunt, COM |
+| PB1 / PB2 | between 10 mΩ and 0.5 Ω / at the fuse | at the fuse / between 0.5 Ω and the wire shunt |
+| MOSFETs | short the lower part of the chain to COM | bypass the upper part: 47 Ω or 47 + 0.5 Ω |
+| Relay drive | PA9 / PA10 through optocouplers | a coil driver on the MCU side |
+| "174" parts | optocouplers | photorelays; U9 switches the Hz input (PC7) |
+| Varistors | one on the V jack | none on the jack; a star of three behind R3 and R65 + R63 |
+| Continuity beep | path to a buzzer unknown | CMP through a transistor to a buzzer on the isolated side |
+
 ## Unknowns
 
-1. No schematic; circuit details beyond the parts list are inferred from the
+1. Only the multimeter part has a schematic, with its own list of open points
+   ([schematic/README.md](schematic/README.md)); details of the scope, generator, power and MCU parts are inferred from the
    BOM and the photos.
 2. Which rail(s) hold the power on: PE2, PC4 or both; how the power key turns
    the unit on from off. [`firmware/src/boot.rs`](../firmware/src/boot.rs) and [`native-boot.md`](../firmware/docs/native-boot.md) (shim
@@ -858,8 +956,8 @@ header's RX pad), PB13, PC1, PC15. Whether they are connected is unknown.
    charge current's rise, and the level shown allows for it ([`battlevel.rs`](../firmware/src/battlevel.rs)).
 6. The fuse's breaking capacity and time curve (the manual gives 10 A, ceramic, one fuse).
    The 47 ohm resistor's exact power rating (MELF 0207 by size, series unknown).
-7. PC7's function in the frequency mode; the [HY3131](datasheets/hycon-hy3131-datasheet-v10.pdf) CNT pin source; how the
-   buzzer is driven (PA7 and the HY3131 CMP pin) across the isolation.
+7. Answered (V1.2): PC7 switches the Hz input to the HY3131 CNT pin, and CMP drives a buzzer on the isolated side
+   ([DMM front end](#dmm-front-end-hy3131), [buzzer](#power-key-pa2-buzzer)). That PA7 drives the second buzzer is *inferred*.
 8. That the TP1961 is the scope trigger comparator; which of PB15 / PD12 / PD13 is the 4051
    A / B / C; the exact gain resistors.
 9. The generator output stage: which TPH2501 and 49.9 ohm resistor are on the
@@ -868,24 +966,18 @@ header's RX pad), PB13, PC1, PC15. Whether they are connected is unknown.
 11. The debug headers' VCC pads: ~3.1 V while on, not the MCU supply
     directly; what sits between them is not traced.
 12. LCD panel FPC pinout (whether the ILI9488 TE output reaches an MCU pin: [LCD](#lcd)); touch panel vendor beyond the controller ID.
-13. Exact HY3131 wiring (ohm reference resistors, divider taps, shunt nodes):
-    inferred from the stock scaling only ([`emu/hy3131/RESEARCH.md`](../emu/hy3131/RESEARCH.md) 8.5).
-14. [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf) placement: the BOM post says the reference sits outside the
-    shielded zone; this page's diagram draws it in the (shielded) DMM domain,
-    which is about the isolated side, not the shield can. The photo
-    [dmm-area-max6190-shunt-fuse.jpg](photos/dmm-area-max6190-shunt-fuse.jpg)
-    shows it on the top side in the area under the DMM shield plate, next to the
-    AGND test point, outside the small shield can; whether that plate counts as
-    the BOM's "shielded zone" is unknown.
-15. What the four optocouplers carry: the BOM post guesses the HY3131 INT plus
-    the relay and MOSFET drive; the stock firmware does not use the HY3131
-    IRQ ([DMM front end](#dmm-front-end-hy3131)), and the MCU drives four
-    DMM-side GPIOs (PA9 / PA10 relay, PE0 / PE1 MOSFETs) that must cross the
-    barrier somehow, so the relay and MOSFET drive is the likelier load.
+13. HY3131 wiring: the divider taps, shunt nodes, RLD, PB0, CNT and CMP are traced on V1.2
+    ([schematic/README.md](schematic/README.md)). Open: PA0, PB5, the
+    coupling capacitor between OP1O and PB4.
+14. The supply of the [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf): answered (V1.2): the gate-drive rail, 5.1 V above COM,
+    through 10 Ω ([schematic/README.md](schematic/README.md#notes-on-single-blocks)).
+    The part sits on the top side next to the AGND test point ([v12-divider-hy3131.jpg](photos/v12-divider-hy3131.jpg)).
+15. The second photorelay, at the scope shield: what its contacts switch (its LED is on PE3). The two EL3H7 and the
+    photorelay U9 are answered (V1.2, [Main parts](#main-parts)).
 16. RTC power while off: the feature request (2026-10-13) assumed the RTC is
     always powered from the main battery; nothing in this repo traces VBAT or
     the LSE crystal, and it depends on which rail holds the power (item 2).
-17. What differs on Hardware V1.2: one unit reports it with the same V4.0
+17. What else differs on Hardware V1.2 ([Hardware revisions](#hardware-revisions-v12-and-earlier-photos)): one unit reports it with the same V4.0
     loader code; this unit reports V1.1 (`0x080A4011`, `0x080A4012`).
 18. The LCD controller on units with hardware version `03` ([LCD](#lcd)).
 19. GD32F470 units: their DBS option bit (factory value 0; the stock FS-loader erases by sector

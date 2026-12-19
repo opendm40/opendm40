@@ -1,0 +1,6 @@
+__pycache__/
+*.net
+*-erc.rpt
+*.kicad_prl
+*.lck
+~*
