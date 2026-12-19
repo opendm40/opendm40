@@ -6047,7 +6047,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "78bb8974-3bed-5b43-81e5-1e7bc9e2727f")
 	)
@@ -6058,7 +6058,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "fceb10a3-8cca-5ea6-92ab-7d6b673ac4d1")
 	)

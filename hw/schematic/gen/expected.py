@@ -63,7 +63,7 @@ NETS = {
     "AJF": (["F1.2", "R30.1", "Q1.2", "Q1.3", "Q1.4", "Q1.5", "Q1.6", "Q1.7", "Q2.2", "Q2.3", "Q2.4", "Q2.5", "Q2.6", "Q2.7",
              "D1.2", "R33.1"], "meas", "F1-R30, Q1/Q2 pins 2-7, D1 lower end, R33 (V1.2)"),
     "N05": (["R30.2", "R31.1", "Q2.9", "R41.2", "D3.2"], "meas", "Q2 pad 47 ohm to pins 2-7; R41 return 47 ohm to AJF, D3 across R41 (V1.2)"),
-    "N10": (["R31.2", "R32.1", "Q1.9", "R34.1", "D1.1", "R38.2", "D2.2"], "meas+inf", "Q1 pad, D1 upper end, R34 (V1.2); R38 return 47 ohm to AJF: N10 rather than N05 inferred; D2 as D3, not measured"),
+    "N10": (["R31.2", "R32.1", "Q1.9", "R34.1", "D1.1", "R38.2", "D2.2"], "meas+inf", "Q1 pad, D1 upper end, R34 (V1.2); R38 return to the R31 far end 0 ohm (V1.2); D2 as D3, not measured"),
     "HY_PB1": (["R33.2", "U1.15"], "meas", "10k to AJF (V1.2)"),
     "HY_PB2": (["R34.2", "U1.11"], "meas", "10k to the R500 far end (V1.2)"),
     "HY_PB3": (["R35.2", "U1.10"], "meas", "10k to the COM jack (V1.2)"),

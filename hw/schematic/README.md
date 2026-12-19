@@ -52,9 +52,8 @@ designators are ours; the board has none. How the circuit works:
   [RU30J30M](../datasheets/ruichips-ru30j30m.pdf) pinout is from its
   datasheet; the inside of the S6694 (maker unknown) is assumed to be the
   same.
-- **Q1 gate network.** R38 is measured. That it returns to the R31 / R32 node
-  and not to R30 / R31, 0.5 Ω away, is inferred; R37 and D2 are drawn as in
-  the Q2 network.
+- **Q1 gate network.** R38 is measured, at both ends; R37 and D2 are drawn as
+  in the Q2 network.
 - **Relay driver U11.** SOT-23-6, marking "212?" or "2A?". Drawn with the
   pinout of a CN8021B, which fits the measured pins; the GND pin is inferred.
 - **Isolated supplies.** Parts and wiring inferred from photos of this and

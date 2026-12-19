@@ -271,6 +271,7 @@ def gate_net(q, rg, rgs, dz, lab, traced):
     s1.wire((xd, yg), r1["2"])
     s1.wire((xd, yg), d["K"])
     s1.wire(d["A"], (xd, yr), (xr, yr))
+    s1.inferred = False
     s1.wire(r2["2"], (xr, yr), (pad[0], yr))
     s1.inferred = True
     s1.wire(r1["1"], (xg - 6.35, yg))

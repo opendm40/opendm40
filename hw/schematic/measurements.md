@@ -81,6 +81,8 @@ on position 2 (0 Ω each). Position 2 to HY3131 8 (PB5): open.
 | Q1 pad | R31 far end | 0 Ω |
 | Q1, Q2 | pin 1 – pin 8 of each | 0 Ω |
 | Q1 pin 1 | pad | 20 kΩ |
+| R38, end away from the gate | R31 far end | 0 Ω |
+| R41, gate end | R40, upper end | 0 Ω |
 | D1 ("KE", SMB) | R31 far end | 0 Ω |
 | D3 ("2WF") | diode test, return to gate / gate to return | 0.7 V / 2.94 V |
 | Fuse, board side | HY3131 15 (PB1) | 10 kΩ |
