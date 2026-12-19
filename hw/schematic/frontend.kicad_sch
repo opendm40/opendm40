@@ -5321,7 +5321,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "d4656656-38a1-5dc1-8b02-9a088c62851f")
 	)
@@ -5343,7 +5343,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "0e92a58a-05d1-5c90-b32c-990ccf14b5eb")
 	)
@@ -5365,7 +5365,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "4310d634-6ed9-5133-81ea-e7b428d9c058")
 	)
@@ -6663,7 +6663,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "595f8868-7224-534b-b77a-ecc88e80d08e")
 	)
@@ -6674,7 +6674,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "24b96293-9f4d-55cd-996f-c1283bdb93c4")
 	)
@@ -6685,7 +6685,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "f2a5b740-a528-5d24-8dd3-1396153b26ff")
 	)
@@ -6696,7 +6696,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "c600166a-7ef3-52f9-b5a1-49fcdb78b904")
 	)
@@ -6707,7 +6707,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "99b6345a-69cd-514a-87b3-e2a1ad1901fc")
 	)
@@ -6718,7 +6718,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "987d1404-2f30-59b6-bf9b-fa9dbd43f060")
 	)
@@ -6729,7 +6729,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "77df1e49-f628-5176-ba63-03b2fa94abae")
 	)
@@ -6740,7 +6740,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "6c25d83a-c12f-555c-bde9-82295072bbc6")
 	)
@@ -6751,7 +6751,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "db28912b-120c-5064-9a95-435abc94fc88")
 	)
@@ -6784,7 +6784,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "12527644-dcba-52d4-95f5-4d3026f58852")
 	)
@@ -6795,7 +6795,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "7c06f51c-8046-52f5-9ff2-a37f31f197f8")
 	)
@@ -6806,7 +6806,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "0b6cfa50-8191-5200-abb8-6e3dd461b9c1")
 	)
@@ -6817,7 +6817,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "c5f84590-c006-518b-b483-b6702929d0c6")
 	)
@@ -6828,7 +6828,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "4a733df5-a224-5efe-8a5a-9b68ec3c2653")
 	)
@@ -6839,7 +6839,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "9e5f554b-7b29-5421-87f7-50f088ecac7c")
 	)
@@ -6850,7 +6850,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "6976cbb9-276c-5f44-80ee-f077aa7f11ab")
 	)
@@ -6861,7 +6861,7 @@
 		)
 		(stroke
 			(width 0)
-			(type dash)
+			(type default)
 		)
 		(uuid "917168b8-46a0-5ab8-b173-644995beb043")
 	)
@@ -7438,7 +7438,7 @@
 		)
 		(uuid "67f239db-383d-5d4b-b8ed-cb12b4159798")
 	)
-	(text "not traced, AGND level ?"
+	(text "not on RLU, AGND level ?"
 		(exclude_from_sim no)
 		(at 159.46 144.18 0)
 		(effects
@@ -11951,7 +11951,7 @@
 				)
 			)
 		)
-		(property "Value" "10k ?"
+		(property "Value" "10k"
 			(at 193.04 44.196 90)
 			(effects
 				(font
@@ -12009,7 +12009,7 @@
 				)
 			)
 		)
-		(property "Value" "90.9k ?"
+		(property "Value" "91k"
 			(at 205.74 44.196 90)
 			(effects
 				(font
@@ -12125,7 +12125,7 @@
 				)
 			)
 		)
-		(property "Value" "1M ?"
+		(property "Value" "1M"
 			(at 231.14 44.196 90)
 			(effects
 				(font
@@ -12183,7 +12183,7 @@
 				)
 			)
 		)
-		(property "Value" "10k ?"
+		(property "Value" "10k"
 			(at 241.3 44.196 90)
 			(effects
 				(font
@@ -12241,7 +12241,7 @@
 				)
 			)
 		)
-		(property "Value" "90.9k ?"
+		(property "Value" "91k"
 			(at 254 44.196 90)
 			(effects
 				(font

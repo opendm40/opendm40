@@ -154,9 +154,7 @@ for pin, ref, val, kind, div in legs:
         fp = (dict(ref_pos=(0, -2.54, None), val_pos=(0, 2.54, None)) if kind == "R" else
               dict(ref_pos=(-2.54, -2.032, "right"), val_pos=(2.54, -2.032, "left")))
         part = (R if kind == "R" else C)(s1, ref, val, XR, y, h=True, props=PROPS[ref], **fp)
-        s1.inferred = ref in ("C2", "R11", "R12")       # upper ends on RLU: not measured
         s1.wire((XL, y), part["1"])
-        s1.inferred = False
         s1.wire(part["2"], P(pin))
         if div:
             small(s1, XL + 1.27, y - 2.54, div, size=1.1)
@@ -168,7 +166,7 @@ s1.frame(XL - 2.54, Y8 - 4.318, XR + 6.35, row("PA4") + 3.81)
 s1.text("RN1 divider network\nTC1746B6", XL - 29.21, row("PA6") - 2.54, size=1.27)
 small(s1, XL - 34.5, row("PA3") + 1.0, "RLU: divider common,\nto AGND inside U1 in V modes")
 small(s1, P("PA0")[0] - 9.0, row("PA0") - 1.9, "open ?")
-small(s1, P("PB5")[0] - 28.5, row("PB5") - 0.6, "not traced, AGND level ?")
+small(s1, P("PB5")[0] - 28.5, row("PB5") - 0.6, "not on RLU, AGND level ?")
 
 # ---- varistor star (R3 far end, K1 pin 6, COM), K1, PTC, ohm source line with the clamp
 XK = 96.52
@@ -346,7 +344,6 @@ s1.wire(xout, (XPR + 10.16, xout[1]), Y1["2"])
 s1.inferred = False
 
 # ---- top: OP1 / OP2 gain networks, AC coupling, AD1 filter, reference
-s1.inferred = True
 YC = P("OP1N")[1] - 7.62
 op1n, op1o, pb4, op2n, op2o = P("OP1N"), P("OP1O"), P("PB4"), P("OP2N"), P("OP2O")
 for p in (op1n, op1o, pb4, op2n, op2o):
@@ -357,14 +354,17 @@ def hR(ref, val, a, b, kind="R", **kw):
     s1.wire((a, YC), r["1"])
     s1.wire(r["2"], (b, YC))
 XGL, XGR = op1n[0] - 12.7, (pb4[0] + op2n[0]) / 2
-hR("R22", "10k ?", XGL, op1n[0])
-hR("R21", "90.9k ?", op1n[0], op1o[0])
+hR("R22", "10k", XGL, op1n[0])
+hR("R21", "91k", op1n[0], op1o[0])
+s1.inferred = True
 hR("C10", "? ", op1o[0], pb4[0], "C")
-hR("R20", "1M ?", pb4[0], XGR)
-hR("R24", "10k ?", XGR, op2n[0])
-hR("R23", "90.9k ?", op2n[0], op2o[0])
+s1.inferred = False
+hR("R20", "1M", pb4[0], XGR)
+hR("R24", "10k", XGR, op2n[0])
+hR("R23", "91k", op2n[0], op2o[0])
 down_to(s1, "COM", (XGL, YC))
 down_to(s1, "COM", (XGR, YC))
+s1.inferred = True
 ftp, ftn = P("FTP"), P("FTN")
 s1.wire(ftp, (ftp[0], YC))
 s1.wire(ftn, (ftn[0], YC))

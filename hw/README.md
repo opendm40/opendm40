@@ -163,7 +163,7 @@ scope, generator) shares one ground.
 | Digital isolator | Chipanalog [CA-IS3741HW](datasheets/chipanalog-ca-is374x-v1.08.pdf) | marking in photos [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg), [main-board-mcu-gd32f427.jpg](photos/main-board-mcu-gd32f427.jpg) |
 | Isolated supplies | 2 x [VPS8504B](datasheets/vpsc-vps8504b-cn.pdf) push-pull driver + transformers LT61-117 and LT61-113; micropower (hundreds of mW, BOM) | markings in photos [isolated-supply-vps8504b-lt61.jpg](photos/isolated-supply-vps8504b-lt61.jpg), [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
 | Optocouplers | 2 x EL3H7 (marked "D424 EL3H7") | drive the gates of the shunt MOSFETs, LEDs on PE0 / PE1 (measured, V1.2); photo [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
-| Photorelays | 2 parts marked "174" ("174 F163H"; "174 1053H" on V1.2), TLP174 type (*inferred*) | U9, next to the relay, connects the Hz input to HY3131 CNT, LED on PC7 (measured, V1.2). The second, at the scope shield, is not in the schematic: probably the scope's AC / DC coupling on PE3 (*inferred*) |
+| Photorelays | 2 parts marked "174" ("174 F163H"; "174 1053H" on V1.2), TLP174 type (*inferred*) | U9, next to the relay, connects the Hz input to HY3131 CNT, LED on PC7 (measured, V1.2). The second, at the scope shield, has its LED on PE3 (measured, V1.2), the scope's AC / DC coupling signal; not in the schematic |
 | Relay driver | SOT-23-6 next to the relay, marking "212?" on V1.2 | inputs on PA9 / PA10, outputs on the relay coil (measured, V1.2); part not identified |
 | DMM relay | Hongfa [HFD4/3-LS](datasheets/hongfa-hfd4.pdf) (DPDT, 3 V, latching per BOM) | marking in photos [input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg), [relay-hfd4-and-varistor-closeup.jpg](photos/relay-hfd4-and-varistor-closeup.jpg); review |
 | Input protection | 3 varistors 07D681K (680 V), a PTC disc, a 1 kΩ 2 W resistor, two [FMMT619](datasheets/diodes-fmmt619.pdf) as a clamp | photos ([v12-v-input-relay-photorelays.jpg](photos/v12-v-input-relay-photorelays.jpg), [relay-hfd4-and-varistor-closeup.jpg](photos/relay-hfd4-and-varistor-closeup.jpg)); wiring measured on V1.2 ([DMM front end](#dmm-front-end-hy3131)); FMMT619: marking "619" in [input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg), chat report [#41820](https://t.me/S2084K/41820) |
@@ -459,7 +459,9 @@ array does nothing measurable ([`firmware/docs/hy3131-frontend-2026-10-26.md`](.
   varistors are in series on either path.
 - K1 set: the PTC reaches the clamp (two FMMT619, B and C joined, back to back to COM) and through R61 (100 Ω)
   HY3131 RLD; R65 + R63 reach PB0. K1 reset opens both.
-- PB8 has 47 kΩ to COM (the COM end is *inferred*).
+- PB8 has 47 kΩ to COM (the COM end is *inferred*; one reading at the pin gave 9.9 kΩ, to be repeated).
+- OP1 and OP2 each have 10 kΩ from the inverting input to COM and 91 kΩ to the output: ×10.1. PB4 has 1 MΩ to
+  COM (measured, V1.2).
 
 **HY3131 input pins** (*inferred* from the stock rows and scaling unless a measurement is named):
 
@@ -590,7 +592,7 @@ A resistance of 90..110 Ω in series with the star common explains it: 909 + ~10
 - About 10 % of the 1000 V reading and 1 % of the 600 V reading drop across this switch, so these ranges should drift
   with the chip temperature more than 6 V and 60 V. Not measured.
 - AC V (against AGND) and DC V (against PB5) have the same ratios, so PB5 is at AGND level in the DC V rows, not at RLU.
-  Its wiring is not traced.
+  Its wiring is not traced; RLU to PB5 is open (measured, V1.2).
 
 ### Measured node behaviour
 
@@ -965,11 +967,11 @@ only, and earlier boards are not checked, so this is not a list of revision diff
     directly; what sits between them is not traced.
 12. LCD panel FPC pinout (whether the ILI9488 TE output reaches an MCU pin: [LCD](#lcd)); touch panel vendor beyond the controller ID.
 13. HY3131 wiring: the divider taps, shunt nodes, RLD, PB0, CNT and CMP are traced on V1.2
-    ([schematic/README.md](schematic/README.md)). Open: PA0, the upper ends of the parts on PA1..PA3, PB5, the OP1 / OP2
-    networks, the parts on PB4.
+    ([schematic/README.md](schematic/README.md)). Open: PA0, PB5, the value at PB8, the
+    coupling capacitor between OP1O and PB4.
 14. The supply of the [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf): not the "+VO" test point (V1.2).
     The part sits on the top side next to the AGND test point ([v12-divider-hy3131.jpg](photos/v12-divider-hy3131.jpg)).
-15. The second photorelay, at the scope shield: its LED pin (PE3?) and what it switches. The two EL3H7 and the
+15. The second photorelay, at the scope shield: what its contacts switch (its LED is on PE3). The two EL3H7 and the
     photorelay U9 are answered (V1.2, [Main parts](#main-parts)).
 16. RTC power while off: the feature request (2026-10-13) assumed the RTC is
     always powered from the main battery; nothing in this repo traces VBAT or

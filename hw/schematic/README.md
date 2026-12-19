@@ -44,7 +44,7 @@ designators are ours; the board has none. How the circuit works:
   909 Ω, and the gain factors of four units need another 90–110 Ω in series,
   which fits that switch (*inferred*; the datasheet does not give its
   resistance).
-- **PB5** is not traced. Its level in the V modes is AGND, not RLU
+- **PB5** is not traced; it is not on RLU (open). Its level in the V modes is AGND, not RLU
   (*inferred*: the AC V rows measure against AGND, the DC V rows against PB5,
   and both have the same gain steps between ranges).
 - **Range MOSFETs.** Each package holds two MOSFETs with common gates,
@@ -65,9 +65,9 @@ designators are ours; the board has none. How the circuit works:
 
 ## On the board, not in the drawing
 
-- A second photorelay next to the shield can. Its LED seems to go to the MCU's
-  PE3, its contacts to the scope (probably the AC / DC coupling); not
-  confirmed.
+- A second photorelay next to the shield can. Its LED is on the MCU's PE3, the
+  scope's AC / DC coupling signal; its contacts go to the scope and are not
+  traced.
 - Near PB2: 2001 (2 kΩ) and a small double diode. Near PB4: 67C (48.7 kΩ),
   two 0 Ω.
 - Capacitor / 1R0 / capacitor beside U11; 10 kΩ beside U7.
@@ -76,13 +76,15 @@ designators are ours; the board has none. How the circuit works:
 
 ## Still open
 
-1. PA0 and PB5; the RLU ends of R11, R12 and C2.
-2. The gain and coupling parts of OP1, OP2 and PB4, and the values of C1 and
+1. PA0 and PB5.
+2. PB8: 9.9 kΩ to COM at the pin against 47 kΩ across R6; drawn with R6, which
+   fits the 1:10.4 ratio of the diode rows (440 kΩ / 47 kΩ).
+3. The coupling capacitor between OP1O and PB4, and the values of C1, C2 and
    C30.
-3. The supply of the MAX6190; the buzzer's other lead.
-4. VGATE, the LDO and the wiring of the isolated supplies.
-5. The wire shunt's resistance and the fuse rating.
-6. The contacts of the second photorelay.
+4. The supply of the MAX6190; the buzzer's other lead.
+5. VGATE, the LDO and the wiring of the isolated supplies.
+6. The wire shunt's resistance and the fuse rating.
+7. The contacts of the second photorelay.
 
 ## Changing the schematic
 

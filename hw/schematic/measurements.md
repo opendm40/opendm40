@@ -39,7 +39,7 @@ position 1 is empty, position 8 is the single lead beyond the slot.
 
 | Between positions | Reading |
 |---|---|
-| 2 – 3, 2 – 4, 2 – 5, 2 – 6 | 1 kΩ, 10 kΩ, 100 kΩ, 1.072 MΩ |
+| 2 – 3, 2 – 4, 2 – 5, 2 – 6 | 1 kΩ, 10 kΩ, 100 kΩ, 1.072 MΩ (leads reversed: 1.063 MΩ) |
 | 3 – 4, 4 – 5, 5 – 6 | 11 kΩ, 110 kΩ, 1.2 MΩ |
 | 7 – 8 | 10 MΩ |
 | 7 – 2, 7 – 6 | 23.8 MΩ, 20.5 MΩ (through the unpowered HY3131, *inferred*) |
@@ -53,7 +53,19 @@ The neighbours read the **sum** of two legs: a star with RLU as the common
 point. A series ladder would read 9 kΩ / 90 kΩ / about 1 MΩ.
 
 By the network: the lower ends of "1001" (R12), "1005" (R11) and the turned
-1206 (C2) are on HY3131 45 (PA1), 44 (PA2) and 43 (PA3).
+1206 (C2) are on HY3131 45 (PA1), 44 (PA2) and 43 (PA3); their upper ends are
+on position 2 (0 Ω each). Position 2 to HY3131 8 (PB5): open.
+
+## Op amps and PB4
+
+| From | To | Reading |
+|---|---|---|
+| HY3131 18 (OP1N) | AGND test point | 10 kΩ |
+| HY3131 18 (OP1N) | HY3131 19 (OP1O) | 91 kΩ |
+| HY3131 20 (OP2N) | AGND test point | 10 kΩ |
+| HY3131 20 (OP2N) | HY3131 21 (OP2O) | 91 kΩ |
+| HY3131 9 (PB4) | AGND test point | 1 MΩ |
+| HY3131 17 (PB8) | AGND test point | 9.9 kΩ: contradicts R6 (47 kΩ), to be repeated |
 
 ## Current input
 
@@ -96,3 +108,4 @@ By the network: the lower ends of "1001" (R12), "1005" (R11) and the turned
 | MAX6190 pin 6 / pin 4 | HY3131 7 (PB6) / COM | 0 Ω |
 | MAX6190 pin 2 | "+VO" test point | open |
 | AGND test point | COM jack | 0 Ω |
+| Second photorelay (at the scope shield), LED side | MCU 2 (PE3) | 0 Ω |
