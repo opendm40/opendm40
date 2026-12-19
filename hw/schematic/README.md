@@ -101,4 +101,4 @@ pdftoppm -r 130 -f 2 -l 2 -singlefile -png ../dm40-dmm.pdf ../frontend
 The script compares KiCad's netlist with its own and with the hand-written
 [target netlist](gen/expected.py), which names the evidence for every net, and
 checks the text for overlaps. ERC's remaining errors are the untraced pins
-(PA0, PB5, PB7, buzzer) and one power symbol in the power-flag row.
+(PA0, PB5, PB7, buzzer) and the MAX6190's supply pin, which is fed through R68.
