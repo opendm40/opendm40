@@ -1,7 +1,7 @@
 # Readings on a DM40 V1.2 board
 
-Taken with a multimeter on one opened DM40C, hardware V1.2, on 2026-12-18 and
-2026-12-19: power off, battery out, parts in circuit (no part was lifted, so a
+Taken with a multimeter on one opened meter with a V1.2 board (TC1746B6
+divider network) on 2026-12-18 and 2026-12-19: power off, in circuit (so a
 resistance can read low). Reference designators are those of the
 [schematic](README.md); "HY3131 n" and "MCU n" are package pin numbers.
 "0 Ω" = the continuity beeper or a reading at the lead resistance.
