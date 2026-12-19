@@ -216,11 +216,9 @@ s1.wire((XB, YM), (XC1, YM))
 down_to(s1, "COM", Q4["E"])
 cap(s1, XC1 + 20.0, row("RLD") + 10.16, "Clamp to COM")
 R6 = R(s1, "R6", "47k", XR, row("PB8"), h=True, ref_pos=(0, 2.54, None), val_pos=(0, 5.08, None), props=V("473", "47k"))
-s1.inferred = True
 s1.wire(R6["2"], P("PB8"))
 s1.wire(R6["1"], (XR - 7.62, row("PB8")))
 down_to(s1, "COM", (XR - 7.62, row("PB8")))
-s1.inferred = False
 table(s1, 106.68, YB - 22.0, (16.5, 25.0), [("K1", "functions"), ("reset", "V, A, mA, µA"), ("set", "Ω, beep, diode,"), ("", "C, Hz, mV, °C")])
 small(s1, 106.68, YB - 5.0, "drawn in reset; coil: sheet 3")
 cap(s1, 45.72, YB + 5.6, "Sense path, 440k")
@@ -387,11 +385,11 @@ down_to(s1, "COM", C11["2"])
 s1.inferred = False
 s1.wire(U2["GND"], (U2["GND"][0] + 2.54, U2["GND"][1]))
 down_to(s1, "COM", (U2["GND"][0] + 2.54, U2["GND"][1]))
-s1.inferred = True     # to U4 measured, which of its pins not
-s1.wire(U2["IN"], (U2["IN"][0] + 5.08, U2["IN"][1]))
-up_to(s1, "VGATE", (U2["IN"][0] + 5.08, U2["IN"][1]))
-s1.inferred = False
-small(s1, U2["IN"][0] + 8.9, U2["IN"][1] - 1.0, "from U4, sheet 3")
+R68 = R(s1, "R68", "10", U2["IN"][0] + 7.62, U2["IN"][1], h=True, props=V("01X ?", "10"))
+s1.wire(U2["IN"], R68["1"])
+s1.wire(R68["2"], (R68["2"][0] + 3.81, U2["IN"][1]))
+up_to(s1, "VGATE", (R68["2"][0] + 3.81, U2["IN"][1]))
+small(s1, R68["2"][0] + 8.0, U2["IN"][1] - 1.0, "5.1 V, sheet 3")
 cap(s1, U2.x - 14.0, yy - 10.5, "1.25 V reference")
 
 # ---- bottom: REFO, AGND, ACM, supplies (typical values of the HY3131 datasheet)
@@ -516,7 +514,7 @@ small(s4, 162.56, K1A.y + 3.3, "contacts:\nsheet 2")
 
 
 # ---- supplies (all inferred)
-def iso_supply(refu, reft, tval, d1r, d2r, cr, enr, y, out, txt):
+def iso_supply(refu, reft, tval, d1r, d2r, cr, enr, y, out, txt, gnd="VSS", traced=False):
     s4.inferred = True
     u = s4.add("DM40:VPS8504B", refu, "VPS8504B ?", 138.43, y, ref_pos=(-5.08, 10.2, "right"), val_pos=(-5.08, 12.7, "right"))
     t = s4.add("DM40:Transformer_CT", reft, tval, XBAR, y, 0, ref_pos=(-5.08, -8.0, "right"), val_pos=(-5.08, 8.0, "right"))
@@ -537,15 +535,18 @@ def iso_supply(refu, reft, tval, d1r, d2r, cr, enr, y, out, txt):
     s4.wire(t["4"], d1["2"])
     s4.wire(t["6"], d2["2"])
     xo = d1["1"][0] + 5.08
+    s4.inferred = not traced
     s4.wire(d1["1"], (xo, d1["1"][1]), (xo + 10.16, d1["1"][1]))
-    s4.wire(d2["1"], (xo, d2["1"][1]), (xo, d1["1"][1]))
     up_to(s4, out, (xo + 10.16, d1["1"][1]))
+    s4.inferred = True
+    s4.wire(d2["1"], (xo, d2["1"][1]), (xo, d1["1"][1]))
     c = C(s4, cr, "10u ?", xo + 10.16, d1["1"][1] + 7.62)
     s4.wire((xo + 10.16, d1["1"][1]), c["1"])
-    down_to(s4, "VSS", c["2"])
+    down_to(s4, gnd, c["2"])
+    s4.inferred = not traced
     s4.wire(t["5"], (t["5"][0] + 2.54, t["5"][1]))
     s4.wire((t["5"][0] + 2.54, t["5"][1]), (t["5"][0] + 2.54, y + 10.16))
-    pwr(s4, "VSS", (t["5"][0] + 2.54, y + 10.16))
+    pwr(s4, gnd, (t["5"][0] + 2.54, y + 10.16))
     s4.inferred = False
     cap(s4, XBAR + 10.0, y - 17.0, txt)
     return r0["1"], (xo + 10.16, d1["1"][1])
@@ -553,7 +554,7 @@ def iso_supply(refu, reft, tval, d1r, d2r, cr, enr, y, out, txt):
 
 YP = M("PE2")[1]
 a1, o1 = iso_supply("U6", "T1", "LT61-113", "D4", "D5", "C20", "R50", YP + 2.54, "+VO", "HY3131 supply")
-a2, o2 = iso_supply("U7", "T2", "LT61-117", "D6", "D7", "C21", "R51", YP + 43.18, "VGATE", "Gate drive supply")
+a2, o2 = iso_supply("U7", "T2", "LT61-117", "D6", "D7", "C21", "R51", YP + 43.18, "VGATE", "Gate drive supply", gnd="COM", traced=True)
 s4.inferred = True
 s4.wire(M("PE2"), (83.82, YP))
 s4.wire((83.82, YP), (83.82, a1[1]), a1)
@@ -583,7 +584,7 @@ up_to(s4, "VDD", (XF + 22.86, vo[1]))
 s4.inferred = False
 cap(s4, U8.x - 6.35, o1[1] - 12.0, "3.6 V LDO")
 
-small(s4, 251.46, 45.72, GNDS + "\nVGATE: reference not traced, drawn on VSS.", size=1.27)
+small(s4, 251.46, 45.72, GNDS + "\nVGATE: 5.1 V above COM, measured with the meter on in DC V.", size=1.27)
 s4.text("ERC power flags", 17.78, 262.5, size=1.0)
 for i, net in enumerate(["COM", "VSS", "GND", "+3V3", "VSYS", "+VO", "VGATE"]):
     x0, y0 = 20.32 + i * 15.24, 271.78

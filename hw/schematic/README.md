@@ -57,12 +57,13 @@ designators are ours; the board has none. How the circuit works:
 - **Relay driver U11.** SOT-23-6, marking "212?" or "2A?". Drawn with the
   pinout of a CN8021B, which fits the measured pins; the GND pin is inferred.
 - **Isolated supplies.** Parts and wiring inferred from photos of this and
-  other units. Which transformer feeds which rail follows from the routed
-  slots.
-- **VGATE** is our name for the common collector rail of the two optocouplers
-  (pins 4, measured). The MAX6190 is fed from U4; that this is pin 4 too is
-  inferred, its other pins being the LED and the gate. Where the rail comes
-  from, its voltage and its reference are not traced.
+  other units. T2 feeding VGATE is measured; T1 feeding "+VO" follows from the
+  routed slots.
+- **VGATE** is our name for the supply of the range MOSFETs' gates: the common
+  collector rail of the two optocouplers (pins 4), made by T2 (LT61-117) and
+  its diodes. It is 5.1 V above COM, not above VSS, so an enabled gate gets
+  about 5 V. The MAX6190 runs from the same rail through 10 Ω (R68). The
+  unnamed test point right of U3 is on it.
 
 ## On the board, not in the drawing
 
@@ -71,6 +72,8 @@ designators are ours; the board has none. How the circuit works:
   traced.
 - Near PB2: 2001 (2 kΩ) and a small double diode. Near PB4: 67C (48.7 kΩ),
   two 0 Ω.
+- Between T2's diodes and the VGATE test point: a second capacitor and a 30C
+  (20 kΩ).
 - Capacitor / 1R0 / capacitor beside U11; 10 kΩ beside U7.
 - Two 0 Ω by the wire shunt, probably sense links; an empty four-terminal
   shunt footprint on the bottom side.
@@ -78,14 +81,12 @@ designators are ours; the board has none. How the circuit works:
 ## Still open
 
 1. PA0 and PB5.
-2. PB8: 9.9 kΩ to COM at the pin against 47 kΩ across R6; drawn with R6, which
-   fits the 1:10.4 ratio of the diode rows (440 kΩ / 47 kΩ).
-3. The coupling capacitor between OP1O and PB4, and the values of C1, C2 and
+2. The coupling capacitor between OP1O and PB4, and the values of C1, C2 and
    C30.
-4. The buzzer's other lead.
-5. The source and voltage of VGATE, the LDO and the wiring of the isolated supplies.
-6. The wire shunt's resistance and the fuse rating.
-7. The contacts of the second photorelay.
+3. The buzzer's other lead.
+4. The LDO and the wiring of the HY3131 supply (T1).
+5. The wire shunt's resistance and the fuse rating.
+6. The contacts of the second photorelay.
 
 ## Changing the schematic
 

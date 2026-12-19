@@ -161,8 +161,8 @@ scope, generator) shares one ground.
 | Voltage reference | [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf) (1.25 V, 5 ppm/°C) on HY3131 PB6 | marking "MAX6190 AESA" in [dmm-area-max6190-shunt-fuse.jpg](photos/dmm-area-max6190-shunt-fuse.jpg); output on PB6 measured (V1.2); the 1.25 V value matches the stock scaling ([`emu/hy3131/RESEARCH.md`](../emu/hy3131/RESEARCH.md) 7) |
 | Divider network | TC1746B6 (B / C), 0.1 %, 10 ppm/°C; discrete resistors on the A | marking in [v12-divider-hy3131.jpg](photos/v12-divider-hy3131.jpg), discrete MELFs in [dmm-area-max6190-shunt-fuse.jpg](photos/dmm-area-max6190-shunt-fuse.jpg); tolerance and drift from the BOM; chat reports [#25087](https://t.me/S2084K/25087), [#51830](https://t.me/S2084K/51830) ([`firmware/docs/user-feedback.md`](../firmware/docs/user-feedback.md) 12) |
 | Digital isolator | Chipanalog [CA-IS3741HW](datasheets/chipanalog-ca-is374x-v1.08.pdf) | marking in photos [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg), [main-board-mcu-gd32f427.jpg](photos/main-board-mcu-gd32f427.jpg) |
-| Isolated supplies | 2 x [VPS8504B](datasheets/vpsc-vps8504b-cn.pdf) push-pull driver + transformers LT61-117 and LT61-113; micropower (hundreds of mW, BOM) | markings in photos [isolated-supply-vps8504b-lt61.jpg](photos/isolated-supply-vps8504b-lt61.jpg), [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
-| Optocouplers | 2 x EL3H7 (marked "D424 EL3H7") | drive the gates of the shunt MOSFETs, LEDs on PE0 / PE1 (measured, V1.2); photo [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
+| Isolated supplies | 2 x [VPS8504B](datasheets/vpsc-vps8504b-cn.pdf) push-pull driver + transformers LT61-117 and LT61-113; LT61-117 makes the 5.1 V gate-drive rail above COM (measured, V1.2), LT61-113 the HY3131 supply (*inferred*); micropower (hundreds of mW, BOM) | markings in photos [isolated-supply-vps8504b-lt61.jpg](photos/isolated-supply-vps8504b-lt61.jpg), [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
+| Optocouplers | 2 x EL3H7 (marked "D424 EL3H7") | drive the gates of the shunt MOSFETs from a 5.1 V rail above COM, LEDs on PE0 / PE1 (measured, V1.2); photo [dmm-isolation-hy3131-shield-area.jpg](photos/dmm-isolation-hy3131-shield-area.jpg) |
 | Photorelays | 2 parts marked "174" ("174 F163H"; "174 1053H" on V1.2), TLP174 type (*inferred*) | U9, next to the relay, connects the Hz input to HY3131 CNT, LED on PC7 (measured, V1.2). The second, at the scope shield, has its LED on PE3 (measured, V1.2), the scope's AC / DC coupling signal; not in the schematic |
 | Relay driver | SOT-23-6 next to the relay, marking "212?" on V1.2 | inputs on PA9 / PA10, outputs on the relay coil (measured, V1.2); part not identified |
 | DMM relay | Hongfa [HFD4/3-LS](datasheets/hongfa-hfd4.pdf) (DPDT, 3 V, latching per BOM) | marking in photos [input-jacks-shunts-fuse-relay.jpg](photos/input-jacks-shunts-fuse-relay.jpg), [relay-hfd4-and-varistor-closeup.jpg](photos/relay-hfd4-and-varistor-closeup.jpg); review |
@@ -459,7 +459,7 @@ array does nothing measurable ([`firmware/docs/hy3131-frontend-2026-10-26.md`](.
   varistors are in series on either path.
 - K1 set: the PTC reaches the clamp (two FMMT619, B and C joined, back to back to COM) and through R61 (100 Ω)
   HY3131 RLD; R65 + R63 reach PB0. K1 reset opens both.
-- PB8 has 47 kΩ to COM (the COM end is *inferred*; one reading at the pin gave 9.9 kΩ, to be repeated).
+- PB8 has 47 kΩ to COM (measured, V1.2).
 - OP1 and OP2 each have 10 kΩ from the inverting input to COM and 91 kΩ to the output: ×10.1. PB4 has 1 MΩ to
   COM (measured, V1.2).
 
@@ -967,10 +967,10 @@ only, and earlier boards are not checked, so this is not a list of revision diff
     directly; what sits between them is not traced.
 12. LCD panel FPC pinout (whether the ILI9488 TE output reaches an MCU pin: [LCD](#lcd)); touch panel vendor beyond the controller ID.
 13. HY3131 wiring: the divider taps, shunt nodes, RLD, PB0, CNT and CMP are traced on V1.2
-    ([schematic/README.md](schematic/README.md)). Open: PA0, PB5, the value at PB8, the
+    ([schematic/README.md](schematic/README.md)). Open: PA0, PB5, the
     coupling capacitor between OP1O and PB4.
-14. The supply of the [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf): connected to the gate optocoupler U4 (V1.2), so probably
-    the gate-drive rail (*inferred*); not "+VO", not VDD. The source and voltage of that rail are open.
+14. The supply of the [MAX6190](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX6190-MAX6198.pdf): answered (V1.2): the gate-drive rail, 5.1 V above COM,
+    through 10 Ω ([schematic/README.md](schematic/README.md#notes-on-single-blocks)).
     The part sits on the top side next to the AGND test point ([v12-divider-hy3131.jpg](photos/v12-divider-hy3131.jpg)).
 15. The second photorelay, at the scope shield: what its contacts switch (its LED is on PE3). The two EL3H7 and the
     photorelay U9 are answered (V1.2, [Main parts](#main-parts)).

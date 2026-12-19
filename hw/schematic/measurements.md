@@ -65,7 +65,7 @@ on position 2 (0 Ω each). Position 2 to HY3131 8 (PB5): open.
 | HY3131 20 (OP2N) | AGND test point | 10 kΩ |
 | HY3131 20 (OP2N) | HY3131 21 (OP2O) | 91 kΩ |
 | HY3131 9 (PB4) | AGND test point | 1 MΩ |
-| HY3131 17 (PB8) | AGND test point | 9.9 kΩ: contradicts R6 (47 kΩ), to be repeated |
+| HY3131 17 (PB8) | AGND test point | 47 kΩ (an earlier try gave 9.9 kΩ, which fits the neighbouring pin 18) |
 
 ## Current input
 
@@ -92,6 +92,10 @@ on position 2 (0 Ω each). Position 2 to HY3131 8 (PB5): open.
 | U3 | pin 1 to MCU 97 (PE0) | 0 Ω |
 | U4 pin 3 | R40, lower end | 0 Ω |
 | U3 pin 4 | U4 pin 4 | 0 Ω |
+| U4 pin 4 (VGATE) | unnamed test point right of U3 | 0 Ω |
+| U4 pin 4 (VGATE) | upper end of the straight diode at T2 (LT61-117) | 0 Ω |
+| T2, middle pin of the measurement side | AGND test point / VSS test point | 0 Ω / open |
+| VGATE test point | AGND test point, meter on battery, DC V, jacks empty | +5.11 V |
 
 ## Frequency input, buzzer, relay driver, reference
 
@@ -111,6 +115,6 @@ on position 2 (0 Ω each). Position 2 to HY3131 8 (PB5): open.
 | U11 pin 5 | voltage, meter switched on | 3.16 V |
 | MAX6190 pin 6 / pin 4 | HY3131 7 (PB6) / COM | 0 Ω |
 | MAX6190 pin 2 | "+VO" and VDD test points, HY3131 14 (VDDA) | open |
-| MAX6190 pin 2 | U4 (pin not recorded) | connected |
+| MAX6190 pin 2 | U4 pin 4 | 10 Ω |
 | AGND test point | COM jack | 0 Ω |
 | Second photorelay (at the scope shield), LED side | MCU 2 (PE3) | 0 Ω |
