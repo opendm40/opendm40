@@ -298,7 +298,7 @@ Safety:
   persisted): above it a countdown in the side column, at expiry a toast and
   3 x 50 ms every 2 s at the key / alert volume while it stays above. Above
   10 A for 1 s the danger alarm sounds (4.10).
-* The range MOSFETs are 30 V parts (RUH30J51M,
+* The range MOSFETs are 30 V parts (RU30J30M and RUH30J51M; the S6694 on V1.2 boards has no known rating,
   [hw/README.md Main parts](../../hw/README.md#main-parts)): they see only
   the drop across the shunt path while the fuse is intact.
 * The power meter is the same hardware state as plain V mode (the shunt
@@ -760,7 +760,7 @@ the absence of false alerts, V-JACK? and LIVE?.
 ### 4.1 The resting state is the key fact
 
 In every non-current function PE0 = PE1 = 0: the A jack rests on the
-~48 ohm chain (10 mohm + 0.5 ohm + 47 ohm) to COM
+~48 ohm chain (47 ohm + 0.5 ohm + 10 mohm wire shunt) to COM
 ([hw/README.md DMM front end](../../hw/README.md#dmm-front-end-hy3131),
 "Current path"; a user confirms the idle input "rests on the 47 ohm mA
 shunt", [#59918](https://t.me/S2084K/59918)). Consequences:
@@ -981,8 +981,8 @@ mA shunt and the 47.5 ohm uA chain have no protection of their own. Code:
 `SYST:FUSE?`): a dialog "Lead from V/ohm jack to A, nothing else
 connected" -> Start -> ohm 600 ohm, manual, the stock row with every
 sentinel off (the check drives the ohm current through the A shunt on
-purpose), PE = 2 as every ohm row: V/ohm -> lead -> A -> fuse -> 10 mohm +
-0.5 + 47 ohm -> COM. The first final reading of the 600 ohm row whose ohm
+purpose), PE = 2 as every ohm row: V/ohm -> lead -> A -> fuse -> 47 +
+0.5 ohm + 10 mohm -> COM. The first final reading of the 600 ohm row whose ohm
 vet saw two conversions agree (dmm.rs `OHM_VET_*`) decides: 44..54 ohm FUSE
 OK (`FUSE_OHM`), OL "Fuse open" ("Replace: 10 A ceramic fuse"), anything else
 "Check leads" (a short V-COM, the lead in COM); no reading in 8 s: "No ohm
@@ -1019,7 +1019,7 @@ assume 1 W, derate to 0.5 W): I^2 x 47.5 ohm. 5 V across A-COM = 104 mA =
 **The probe** (`sentinel::probe_row`, `probe_amps`). PB1 is far outside any
 converter range at these currents (100 mA = 4.75 V). PB2, the top of the
 10 mohm element, which every A-jack current passes in every PE state
-(INFERRED from the shunt chain), sits at I x 10 mohm (0.25 A = 2.5 mV). OP2
+(it is the COM end of the chain, measured on a V1.2 board), sits at I x 10 mohm (0.25 A = 2.5 mV). OP2
 (x1, unused in DC V / DC mV) on PB2, AD2 = OP2O - PB3, IG 2.0, OSR 256, the
 AD2 peak hold read every 100 ms: `PROBE_CODES_PER_A` 4 194 codes per A, the
 larger of |PKHMAX| / |PKHMIN| (DC of either sign; AC: the peak, >= the RMS).
