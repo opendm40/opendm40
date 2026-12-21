@@ -2,9 +2,10 @@
 //! vertical and offset maps (scope_gen_ui_v2_6.h).
 //!
 //! ADC 3PA1030 (10 bit) on PB0..PB9, clocked by TIM8 CH1 on PC6 at 50 MHz.
-//! fs >= 50 MS/s: DMA1 stream 4 ch 6 (TIM1_CH4) GPIOB->IDR -> record;
-//! fs <  50 MS/s: stream 3 ch 7 (TIM8_CH2) latches IDR at 50 MHz, stream 4 copies
-//! the latch into the record at fs (as the stock firmware).
+//! DMA1 stream 4 ch 6 (TIM1_CH4) GPIOB->IDR -> record at every rate, TIM1
+//! starting the ADC clock (ADC_PH). The log (`log_run`) still reads as the
+//! stock firmware does below 50 MS/s: stream 3 ch 7 (TIM8_CH2) latches IDR at
+//! 50 MHz, stream 4 copies the latch.
 //! Software trigger: fs > STREAM_FS: one linear record per frame (CAP
 //! samples), the crossing searched over every position that leaves a full
 //! screen around it; fs <= STREAM_FS: a circular record searched continuously
@@ -12,6 +13,8 @@
 //! The analog front end is powered by PC4 (the stock raises it on the scope /
 //! generator pages and lowers PE2, the DMM side; see rails()). While PC4 is
 //! off poll() returns nothing (the scope is paused, the last frame stays).
+
+use core::sync::atomic::Ordering::Relaxed;
 
 use crate::hwtrig::{self, HwTrig, Status};
 use crate::mmio::{modify32, r32, w32};
@@ -115,7 +118,7 @@ fn lin_len(fs: u32) -> usize {
 /// ring wrapped: why there, unknown). The linear records discard theirs
 /// instead (PRE); the stream path (fs <= STREAM_FS: sample 0 read 400 ns
 /// or more after the start) showed none.
-const HEAD_HW: usize = 2;
+const HEAD_HW: usize = 8;
 /// Slots in front of the record for the samples a linear record discards
 /// (dlog::scope_stale_head, at most 21 at 50 MS/s): the DMA starts at
 /// pre[PRE - k], so the record's sample 0 lands at buf[0].
@@ -136,6 +139,18 @@ static mut DMA: DmaBuf = DmaBuf { pre: [0; PRE], buf: [0; CAP] };
 fn base() -> *mut u8 {
     unsafe { core::ptr::addr_of_mut!(DMA.buf) as *mut u8 }
 }
+
+/// TIM8's count (0..=3) when TIM1 starts it, as at 50 MS/s: the ADC clock's
+/// phase against the reads (`start` keeps it at every rate). The DMA reads
+/// the port itself; a read held up by the bus takes the next conversion.
+/// Device 2026-12-22, 3.08 MHz sine: 0, 1 and 2 a few samples in a million,
+/// 3 about 1 % (50 MS/s) to 7 % (5 MS/s). Before, TIM8 was started by a
+/// register write of its own (any of the four phases), and below 50 MS/s a
+/// second stream latched the port for the first: about 1 % at 5 .. 25 MS/s.
+/// DBG:ADCPH sets it.
+pub static ADC_PH: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(1);
+/// Records whose TIM8 the TRGO did not start (started by software then).
+pub static ADC_SW: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 /// Ring state (SRAM, not the TCM `Scope`: the stack is at its budget).
 struct Ring {
@@ -1478,6 +1493,7 @@ impl Scope {
         let tc = self.raw_tc();
         unsafe {
             modify32(TIM1, 1, 0);
+            w32(TIM8 + 0x08, 0); // no longer started by TIM1
             modify32(TIM8, 1, 0);
             w32(S4, 0);
             w32(S3, 0);
@@ -1821,18 +1837,8 @@ impl Scope {
             w32(TIM1 + 0x44, 1 << 15);
             w32(TIM1 + 0x0C, 1 << 12);
             w32(TIM1 + 0x14, 1);
-            let src = if fs >= 50_000_000 {
-                w32(TIM8 + 0x0C, 0);
-                GPIOB_IDR
-            } else {
-                w32(TIM8 + 0x0C, 1 << 10);
-                w32(S3 + 0x08, GPIOB_IDR);
-                w32(S3 + 0x0C, core::ptr::addr_of!(LATCH) as u32);
-                w32(S3 + 0x04, 2);
-                w32(S3, (7 << 25) | (3 << 16) | (1 << 13) | (1 << 11) | (1 << 8) | 1);
-                core::ptr::addr_of!(LATCH) as u32
-            };
-            w32(S4 + 0x08, src);
+            w32(TIM8 + 0x0C, 0);
+            w32(S4 + 0x08, GPIOB_IDR);
             // Roll from 200 ms/div (TB_ROLL) when Roll is on, except in Single,
             // which captures a full linear record like the stock Single mode.
             self.rolling = self.roll_ok();
@@ -1888,7 +1894,25 @@ impl Scope {
             }
             self.hw_mode = hw;
             self.rec_base = 0;
-            w32(TIM8, 1);
+            // TIM1's OC2REF (TRGO) starts TIM8: the same phase of the ADC
+            // clock at the reads (CC4) in every record and at every rate, a
+            // TIM1 period being whole ADC clocks. It rises as the second
+            // period begins (50 MS/s) or at count 4 of the first.
+            let ph = ADC_PH.load(Relaxed).wrapping_add(2).wrapping_sub(ccr4 * (psc + 1)) & 3;
+            let (ccr2, oc2m) = if arr == 3 { (2, 6 << 12) } else { (4, 7 << 12) };
+            w32(TIM1 + 0x38, ccr2);
+            w32(TIM1 + 0x18, oc2m);
+            w32(TIM1 + 0x04, 5 << 4);
+            w32(TIM8 + 0x14, 1);
+            w32(TIM8 + 0x24, ph);
+            w32(TIM8 + 0x10, 0);
+            w32(TIM8 + 0x08, 6); // trigger mode, ITR0 = TIM1
+            r32(TIM8 + 0x08);
+            r32(TIM8 + 0x08);
+            if r32(TIM8) & 1 != 0 {
+                w32(TIM8, 0); // a stale edge: wait for the real one
+                w32(TIM8 + 0x24, ph);
+            }
             // The generator's time at the TIM1 start: sample n is taken at
             // CC4 of TIM1 period n + lin_pre, (ccr4 + (n + lin_pre) (arr + 1))
             // (psc + 1) ticks later (both timers on the 200 MHz clock). An interrupt
@@ -1896,6 +1920,11 @@ impl Scope {
             let g = if gen && !self.wave { crate::gen::now() } else { None };
             w32(TIM1, 1);
             let d_en = r32(DWT_CYCCNT);
+            while r32(DWT_CYCCNT).wrapping_sub(d_en) < 48 + 4 * psc {}
+            if r32(TIM8) & 1 == 0 {
+                w32(TIM8, 1);
+                ADC_SW.store(ADC_SW.load(Relaxed) + 1, Relaxed);
+            }
             self.t_step = ((psc + 1) * (arr + 1)) as f32;
             let c0 = ccr4 + self.lin_pre as u32 * (arr + 1);
             self.t_s0 = (!hw).then(|| d_en.wrapping_add(c0 * (psc + 1)));

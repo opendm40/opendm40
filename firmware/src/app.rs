@@ -5422,6 +5422,18 @@ impl App {
                 true
             }
             #[cfg(feature = "dbg-dev")]
+            C::DbgAdcPh(p) => {
+                use core::sync::atomic::Ordering::Relaxed;
+                if let Some(p) = p {
+                    crate::scope::ADC_PH.store(p, Relaxed);
+                } else {
+                    out.put_u32(crate::scope::ADC_PH.load(Relaxed));
+                    out.put_bytes(b",");
+                    out.put_u32(crate::scope::ADC_SW.load(Relaxed));
+                }
+                p.is_none()
+            }
+            #[cfg(feature = "dbg-dev")]
             c @ (C::DbgGenLag(_) | C::DbgGenStat | C::DbgCh2Lag(_)) => self.dbg_gen(c, out),
             #[cfg(feature = "dbg-dev")]
             C::DbgSentLog => {

@@ -7,6 +7,7 @@ section named after the tag as the release notes; how to cut a release:
 
 ## Unreleased
 
+- **Scope: wrong samples on fast signals.** About 1 % of the samples (at 50 MS/s in some records, below it in most) were the neighbouring ADC reading, up to 90 codes off on a 3 MHz sine. The ADC clock now starts in step with the sampling, and the samples are read straight from the ADC at every rate.
 - **Device info:** two more lines: MCU (its flash and SRAM size) and SPI flash (the USB disk chip, by name or JEDEC ID); the vendor is now part of the Model line ([manual](docs/manual/README.md#the-device-page)).
 - **Scope: wide graph.** A swipe right on the right panel hides it; the graph and the measurement row take the whole width, with a 5th measurement (MF > Measure takes five). A swipe left from the right edge brings the panel back ([manual](docs/manual/README.md#the-scope-page)).
 - **USB disk: `DEBUG/MCUFLASH.BIN`**, a raw copy of the meter's whole 1 MB program memory (bootloader, update loader, calibration, firmware), for a repair with a hardware programmer ([manual](docs/manual/README.md#back-up-your-meter)).
