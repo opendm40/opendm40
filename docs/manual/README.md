@@ -1318,7 +1318,8 @@ To open it: main menu, **Oscilloscope**, or swipe from the combined view.
 
 ### Timebase
 
-- Range: 100 ns/div to 50 s/div. Up to 50 MS/s.
+- Range: 100 ns/div to 50 s/div. Up to 50 MS/s (66.7 MS/s:
+  [**MF > Display**](#display-settings)).
 - **Tap a corner** of the graph: bottom left = slower, bottom right =
   faster. Keep the finger on the corner to repeat. The timebase in the top
   bar flashes on every change.
@@ -1564,6 +1565,8 @@ shorter); a **Single** capture 44 032, from 100 ms/div 26 624:
 
 **MF > Display**: **Roll** on / off; **Persist** OFF, MIN, 1S, INF;
 **Brightness** and **Grid** intensity; **GEN trace** on / off.
+**MS/s** 50 or 66.7: the sample rate from 100 ns to 50 us/div. 66.7 runs the
+ADC above its rated 50 MS/s; readings can shift by a few ADC codes.
 
 **GEN trace** (or a tap on the **GEN** title) draws the generator's output
 in cyan (**Color** beside it, a tap: the next one, never CH1's) under CH1, on CH1's position and its own V/div (the **GEN** block's
