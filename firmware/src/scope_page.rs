@@ -2509,6 +2509,7 @@ impl App {
             meas: self.meas_sel,
             meas_n: self.meas_n as u8,
             roll: self.roll,
+            fast: scope::fast(),
             persist: self.sp.persist,
             bright: self.sp.bright,
             grid: self.sp.grid,
@@ -2868,6 +2869,10 @@ impl App {
                 self.roll = on;
                 self.scope.roll = on;
                 // Stock: roll on with a slower index enters roll at 22.
+                self.scope_set(st, now);
+            }
+            su::MfHit::Fast(on) => {
+                self.scope.set_fast(on);
                 self.scope_set(st, now);
             }
             su::MfHit::Persist(i) => {
@@ -3246,6 +3251,7 @@ impl App {
         *p1 |= su::tap_code(s.tap_mode) << 28;
         *p11 |= (s.swipes as u32) << 3 | (s.persist as u32 & 3) << 4 | (!s.press_fx as u32) << 6;
         *p11 |= ((s.grid.min(100) as u32 / 10) ^ 5) << 12;
+        *p11 |= (scope::fast() as u32) << 7;
     }
 
     /// Extension words (persist::W_SCOPE_EXT..): [0] math flags / indices,
@@ -3338,6 +3344,7 @@ impl App {
         s.swipes = p11 >> 3 & 1 != 0;
         s.persist = (p11 >> 4 & 3) as u8;
         s.press_fx = p11 >> 6 & 1 == 0;
+        scope::restore_fast(p11 >> 7 & 1 != 0);
         s.grid = (((p11 >> 12 & 0xF) ^ 5).min(10) * 10) as u8;
         s.tap_mode = su::tap_decode(p1 >> 28);
     }

@@ -3357,6 +3357,8 @@ pub struct PopVals {
     pub meas: [u8; crate::scope_meas::MAX_SEL],
     pub meas_n: u8,
     pub roll: bool,
+    /// The 66.7 MS/s option (scope::fast).
+    pub fast: bool,
     /// 0 OFF 1 MIN 2 1S 3 INF.
     pub persist: u8,
     pub bright: u8,
@@ -3608,10 +3610,12 @@ pub fn draw_mf(tab: u8, v: &PopVals) {
         }
         1 => {
             fill_c(rect(MF_IX, 61, MF_IW, 100), pc, C_POP_BG);
-            for (r, t) in [(rect(24, 61, 189, 20), crate::tr!("Roll:")), (rect(24, 105, 189, 20), crate::tr!("Persist:")), (rect(MF_C2, 61, MF_C2_W, 20), crate::tr!("Brightness:")), (rect(MF_C2, 105, MF_C2_W, 20), crate::tr!("Grid intensity:"))] {
+            for (r, t) in [(rect(24, 61, FAST_LIST.x - 26, 20), crate::tr!("Roll:")), (rect(FAST_LIST.x, 61, FAST_LIST.w, 20), "MS/s:"), (rect(24, 105, 189, 20), crate::tr!("Persist:")), (rect(MF_C2, 61, MF_C2_W, 20), crate::tr!("Brightness:")), (rect(MF_C2, 105, MF_C2_W, 20), crate::tr!("Grid intensity:"))] {
                 fill_text(r, pc, C_POP_BG, sf::SC_F16, r, t, C_FILL, 1, 0);
             }
             option_list(rect(24, 81, 88, 24), pc, &[crate::tr!("On"), crate::tr!("Off")], 44, if v.roll { 0 } else { 1 });
+            // opendm40: the highest sample rate (scope::fast).
+            option_list(FAST_LIST, pc, &["50", "66.7"], 44, v.fast as usize);
             option_list(rect(24, 125, 176, 24), pc, &[crate::tr!("OFF"), "MIN", "1S", "INF"], 44, v.persist as usize);
             mf_display_values(v);
             // opendm40: the computed generator trace.
@@ -3688,6 +3692,8 @@ pub fn draw_mf(tab: u8, v: &PopVals) {
 /// `PopVals::tsrc` in the Wave view: the list's DMM entry selected, no
 /// source note (scope::TSRC_* are 0..=2).
 pub const TSRC_WAVE: u8 = 3;
+/// Display tab: the highest sample rate, beside Roll.
+pub const FAST_LIST: Rect = rect(130, 81, 88, 24);
 // Trigger tab rows (opendm40, UF-13).
 pub const TM_LABEL: Rect = rect(MF_C2, 61, MF_C2_W, 20);
 pub const TM_LIST: Rect = rect(MF_C2, 81, 180, 24);
@@ -3753,6 +3759,8 @@ pub enum MfHit {
     Clear,
     Default,
     Roll(bool),
+    /// The highest sample rate, true = 66.7 MS/s.
+    Fast(bool),
     Persist(u8),
     Bright,
     Grid,
@@ -3819,6 +3827,8 @@ pub fn mf_hit(tab: u8, v: &PopVals, x: i16, y: i16) -> MfHit {
         1 => {
             if let Some(i) = option_hit(rect(24, 81, 88, 24), 2, 44, x, y) {
                 MfHit::Roll(i == 0)
+            } else if let Some(i) = option_hit(FAST_LIST, 2, 44, x, y) {
+                MfHit::Fast(i == 1)
             } else if let Some(i) = option_hit(rect(24, 125, 176, 24), 4, 44, x, y) {
                 MfHit::Persist(i)
             } else if rect(SL_X - 10, 75, MF_IX + MF_IW - (SL_X - 10), 36).has(x, y) {

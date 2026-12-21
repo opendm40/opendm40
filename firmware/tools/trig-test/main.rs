@@ -175,6 +175,24 @@ fn main() {
         }
     }
     t("comparator record: rec samples, edge at pre_for, window inside", bad_layout == 0);
+    // 66.7 MS/s (scope.rs FAST_CAP samples, the post count rounded down to
+    // even, a TIM1 period being two samples): the same window rules.
+    let rec = 38_208;
+    let mut bad = 0;
+    for screen in [67usize, 133, 333, 667, 1333, 3333, 6667, 13_333, 33_333] {
+        for hpos in 0..=400usize {
+            let pre = screen * hpos / 400;
+            let post = screen - pre;
+            let pn = hwtrig::post_rec(rec, pre, post, win) as usize & !1;
+            let len = (hwtrig::pre_for(pre, win) + pn).min(rec);
+            let est = len - pn;
+            let (lo, hi) = (est.saturating_sub(win / 2).max(pre), (est + win / 2).min(len - post));
+            if !(est == hwtrig::pre_for(pre, win) && len + 1 >= rec && lo < hi && est + win / 2 <= hi && hi + post <= len) {
+                bad += 1;
+            }
+        }
+    }
+    t("comparator record at 66.7 MS/s: window inside", bad == 0);
     // A record shorter than the screen + slack falls back to post_for.
     t("comparator record: post_for floor", hwtrig::post_rec(1000, 500, 500, win) == hwtrig::post_for(500, win));
     let (n, bad) = unsafe { (N, BAD) };
@@ -194,6 +212,18 @@ fn packed() {
     let p = raw.as_mut_ptr() as *mut u8;
     pack10::pack_in_place(p, n);
     t("pack10: every code back after the in-place pack", (0..n).all(|i| pack10::get(p, i) == d[i]));
+    // The 66.7 MS/s record's two halves, at the tightest place (scope.rs
+    // FAST_A = samples / 4, a 32-byte gap): the codes in order.
+    let (m, a) = (n / 2, n / 4);
+    let b = a + 2 * m + 32;
+    let mut two = vec![0u32; (b + 2 * m) / 4 + 1];
+    let q = two.as_mut_ptr() as *mut u8;
+    for (i, &v) in d.iter().enumerate() {
+        let o = if i % 2 == 0 { a } else { b } + i / 2 * 2;
+        unsafe { (q.add(o) as *mut u16).write(v ^ (i as u16 % 8) | (i as u16 * 7) << 10) };
+    }
+    pack10::pack_halves(q, a, b, n);
+    t("pack10: two halves packed in sample order", (0..n).all(|i| pack10::get(q, i) == d[i] ^ (i as u16 % 8)));
     // The ring rotated by 1234: view from slot 2766 wraps to the start.
     let off = n - 1234;
     let mut rot = d[off..].to_vec();

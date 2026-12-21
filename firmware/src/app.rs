@@ -2421,7 +2421,8 @@ impl App {
         p[6] |= (sc.hpos as u32 + 1) << 18 | (sc.vzoom.min(2) as u32) << 28;
         // Scope page: colour, brightness, tap-step mode (p[1] bits 17..29),
         // drag mode, swipes, persistence, pressed feedback, grid intensity
-        // (p[11] bits 1..6, 12..15); 0 = default everywhere.
+        // (p[11] bits 1..6, 12..15), 66.7 MS/s (bit 7); 0 = default
+        // everywhere.
         let (mut p1, mut p11) = (p[1], p[11]);
         self.sp_persist(&mut p1, &mut p11);
         p[1] = p1;
@@ -5422,6 +5423,19 @@ impl App {
                 true
             }
             #[cfg(feature = "dbg-dev")]
+            C::DbgAdcPh(Some(p)) => {
+                crate::scope::set_fast_phase(p);
+                false
+            }
+            #[cfg(feature = "dbg-dev")]
+            C::DbgAdcPh(None) => {
+                let (p, sw) = crate::scope::fast_phase();
+                out.put_u32(p);
+                out.put_bytes(b",");
+                out.put_u32(sw);
+                true
+            }
+            #[cfg(feature = "dbg-dev")]
             c @ (C::DbgGenLag(_) | C::DbgGenStat | C::DbgCh2Lag(_)) => self.dbg_gen(c, out),
             #[cfg(feature = "dbg-dev")]
             C::DbgSentLog => {
@@ -5658,6 +5672,14 @@ impl App {
             }
             C::GenScale(None) => {
                 out.put_f32(crate::scope_ui::VDIV_VAL[self.gen_vdiv_idx() as usize]);
+                Some(())
+            }
+            C::AcqFast(Some(on)) => {
+                self.scope.set_fast(on);
+                None
+            }
+            C::AcqFast(None) => {
+                out.put_bytes(if scope::fast() { b"1" } else { b"0" });
                 Some(())
             }
             C::GenDisp(Some(on)) => {
