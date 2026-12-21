@@ -60,6 +60,9 @@ mod meter;
 #[allow(dead_code, static_mut_refs)]
 #[path = "../../src/scope_ch2.rs"]
 mod scope_ch2;
+#[allow(dead_code)]
+#[path = "../../src/sinc.rs"]
+mod sinc;
 #[path = "../../src/scope.rs"]
 mod scope;
 #[path = "../../src/scope_meas.rs"]
