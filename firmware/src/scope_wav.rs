@@ -46,7 +46,10 @@ struct Src {
 #[cfg_attr(target_os = "none", link_section = ".sram_bss")]
 static mut SRC: Src = Src { rec: crate::pack10::Codes::EMPTY, stride: 0, n: 0, word: false, screen: false };
 
-/// The last frame's 400 screen columns, mean 10-bit codes (App::scope_poll).
+/// `SCREEN` holds 10-bit codes x this (the drawn trace's sub-code rows).
+pub const SUB: u16 = 32;
+
+/// The last frame's 400 screen columns, mean codes x SUB (App::scope_poll).
 #[cfg_attr(target_os = "none", link_section = ".sram_bss")]
 static mut SCREEN: [u16; scope::COLS] = [0; scope::COLS];
 
@@ -76,7 +79,7 @@ fn fill(off: usize, out: &mut [u8]) {
             continue;
         }
         let c = if s.screen {
-            screen()[k]
+            screen()[k] / SUB
         } else {
             let i = k * s.stride.max(1);
             if i < s.rec.len() { s.rec.at(i) } else { 0 }

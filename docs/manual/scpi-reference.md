@@ -583,7 +583,8 @@ and `MEASure:POWer?` then give the real power P in W.
 - Setting `CHANnel1:SCALe` or `CHANnel1:COUPling` closes the Wave view (the
   multimeter-input scope); timebase, trigger, the queries and the waveform
   commands work on it.
-- `WAVeform:POINts`: `SCReen` 400 points across the screen's 10 divisions (mean of each; in
+- `WAVeform:POINts`: `SCReen` 400 points across the screen's 10 divisions (mean of each; up to
+  500 ns/div the drawn sin(x)/x curve; in
   roll mode the middle of each column's min and max, 0 before data),
   `MAXimum` the whole acquisition record, `<n>` the record thinned to at
   most n points.

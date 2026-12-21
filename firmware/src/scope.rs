@@ -422,6 +422,10 @@ pub struct Frame<'a> {
     pub cols: Option<&'a [(u16, u16); COLS]>,
     pub trig: Option<usize>,
     pub fs: u32,
+    /// Fewer samples than columns: column i shows the record at sample
+    /// i * len / COLS + shift of `data` (-2 < shift <= 0), which puts the
+    /// trigger level's crossing, between two samples, on the trigger column.
+    pub shift: f32,
     #[allow(dead_code)] // frame counter, not read by the firmware
     pub seq: u32,
 }
@@ -500,6 +504,8 @@ pub struct Scope {
     log_settle: bool,
     stored_len: usize,
     stored_trig: Option<usize>,
+    /// `Frame::shift` of the stored record.
+    stored_shift: f32,
     stored_anchor: usize,
     stored_fs: u32,
     /// Timebase the stored record was captured at (a stopped zoom changes
@@ -978,6 +984,7 @@ impl Scope {
 
             stored_len: 0,
             stored_trig: None,
+            stored_shift: 0.0,
             stored_anchor: 0,
             stored_fs: 0,
             stored_tb: 0,
@@ -1716,7 +1723,29 @@ impl Scope {
     /// A frame of the stored record: the screen from `start`.
     fn frame(&mut self, start: usize, trig: Option<usize>) -> Option<Frame<'static>> {
         self.seq = self.seq.wrapping_add(1);
-        Some(Frame { data: self.rec_view().sub(start, start + self.screen), cols: None, trig, fs: self.sample_rate(), seq: self.seq })
+        self.stored_shift = self.trig_shift(start, trig);
+        Some(Frame { data: self.rec_view().sub(start, start + self.screen), cols: None, trig, fs: self.sample_rate(), shift: self.stored_shift, seq: self.seq })
+    }
+
+    /// `Frame::shift` of the screen from `start`: the crossing's fraction of
+    /// a sample before `trig`, and the trigger position's rounding to a
+    /// sample. 0: untriggered, the wave view.
+    #[inline(never)]
+    fn trig_shift(&self, start: usize, trig: Option<usize>) -> f32 {
+        let Some(t) = trig.filter(|_| !self.wave) else { return 0.0 };
+        let d = if self.gen_src() {
+            self.stored_gen.map_or(0.0, |g| g.shape.crossing(self.trig_volts(), self.s.rising).map_or(0.0, |ph| g.past(t as u64, ph)))
+        } else if self.ch2_src() {
+            0.0
+        } else {
+            crate::sinc::cross(&self.rec_view(), t, self.trig_code() as f32)
+        };
+        let round = if self.screen < COLS {
+            (t - start.min(t)) as f32 - self.s.hpos.clamp(0, COLS as i32) as f32 * self.screen as f32 / COLS as f32
+        } else {
+            0.0
+        };
+        round - d
     }
 
     /// A live MCX frame of the stored record (the screen from `start`): the
@@ -1733,7 +1762,7 @@ impl Scope {
     /// A min / max column frame (ROLL_COLS).
     fn cols_frame(&mut self, fs: u32) -> Option<Frame<'static>> {
         self.seq = self.seq.wrapping_add(1);
-        Some(Frame { data: Codes::EMPTY, cols: Some(unsafe { &*core::ptr::addr_of!(ROLL_COLS) }), trig: None, fs, seq: self.seq })
+        Some(Frame { data: Codes::EMPTY, cols: Some(unsafe { &*core::ptr::addr_of!(ROLL_COLS) }), trig: None, fs, shift: 0.0, seq: self.seq })
     }
 
     /// A complete linear record (NDTR = 0, hardware halted): trigger search and
@@ -2775,7 +2804,7 @@ impl Scope {
             };
             let trig = self.stored_trig.and_then(|t| t.checked_sub(start).filter(|_| t < start + want));
             self.seq = self.seq.wrapping_add(1);
-            return Some(Frame { data: self.rec_view().sub(start, start + want), cols: None, trig, fs: self.stored_fs, seq: self.seq });
+            return Some(Frame { data: self.rec_view().sub(start, start + want), cols: None, trig, fs: self.stored_fs, shift: self.stored_shift, seq: self.seq });
         }
         // The screen spans more time than was captured: draw the record at its
         // true scale as per-column min/max (the roll-frame format) with empty

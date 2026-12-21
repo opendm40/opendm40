@@ -99,6 +99,56 @@ pub fn at<S: crate::pack10::Src + ?Sized>(src: &S, p: f32) -> f32 {
     acc
 }
 
+/// The scope's trace with fewer samples than its 400 columns: out[i] =
+/// `at(src, off + shift + i * n / 400)` x `mul`, clamped to 10-bit codes
+/// (shift > -4). The fractions repeat every 8 columns when n is a multiple
+/// of 50 (every live timebase), and so do the weights.
+#[cfg_attr(target_os = "none", link_section = ".text.a2.sinc_trace")]
+#[inline(never)]
+pub fn trace<S: crate::pack10::Src + ?Sized>(src: &S, off: usize, n: usize, shift: f32, mul: f32, out: &mut [u16; 400]) {
+    let last = src.len() as i32 - 1;
+    let mut w = [([0.0f32; 6], 0i32); 8];
+    for (i, o) in out.iter_mut().enumerate() {
+        let e = &mut w[i & 7];
+        if i < 8 || n % 50 != 0 {
+            let p = shift + 4.0 + (i * n) as f32 / 400.0;
+            let k = p as i32;
+            *e = (weights(p - k as f32), off as i32 + k - 6);
+        } else {
+            e.1 += (n / 50) as i32;
+        }
+        let mut c = 0.0;
+        for (j, wj) in e.0.iter().enumerate() {
+            c += wj * src.at((e.1 + j as i32).clamp(0, last) as usize) as f32;
+        }
+        *o = (c.clamp(0.0, 1023.0) * mul) as u16;
+    }
+}
+
+/// How far before sample `t` the reconstructed record crosses `level`,
+/// samples (0 ..= 1): the scope's trigger point between two samples. 0 when
+/// samples t - 1 and t are on the same side of it.
+pub fn cross<S: crate::pack10::Src + ?Sized>(src: &S, t: usize, level: f32) -> f32 {
+    if t == 0 || t >= src.len() {
+        return 0.0;
+    }
+    // The side of the level sample t is on (t - 1 may lie on the level).
+    let v = src.at(t) as f32 - level;
+    if v == 0.0 || (src.at(t - 1) as f32 - level) * v > 0.0 {
+        return 0.0;
+    }
+    let (mut a, mut b) = (0.0f32, 1.0f32); // from sample t - 1
+    for _ in 0..10 {
+        let m = 0.5 * (a + b);
+        if (at(src, (t - 1) as f32 + m) - level) * v > 0.0 {
+            b = m;
+        } else {
+            a = m;
+        }
+    }
+    1.0 - 0.5 * (a + b)
+}
+
 /// `out[i]` = `at(src, x0 + i * dx)`.
 #[allow(dead_code)]
 pub fn resample<S: crate::pack10::Src + ?Sized>(src: &S, x0: f32, dx: f32, out: &mut [f32]) {

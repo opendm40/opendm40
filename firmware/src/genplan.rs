@@ -813,6 +813,14 @@ impl Sync {
         n0 + d
     }
 
+    /// Samples from the last crossing at phase `ph` to sample `n` (with
+    /// `n` from `next`: 0 .. 1, the crossing between two samples).
+    pub fn past(&self, n: u64, ph: f32) -> f32 {
+        let d = (wrap(self.periods(n as f64) - ph as f64, 1.0) * self.period_samples()) as f32;
+        // On the crossing itself, rounding may give a whole period.
+        if d < 1.0 { d } else { 0.0 }
+    }
+
     /// Volts min / max over samples [a, b) (a column of the screen).
     pub fn span(&self, a: f64, b: f64) -> (f32, f32) {
         let len = (b - a).max(0.0) / self.period_samples();
