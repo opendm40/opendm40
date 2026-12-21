@@ -249,7 +249,6 @@ fn tb_span(tb: usize, fs: u32) -> u64 {
 /// Timer setup for rate `fs`: TIM1 PSC, ARR, CCR4 and the core ticks a
 /// sample.
 #[inline(never)]
-#[cfg_attr(target_os = "none", link_section = ".text.a2.scope_hw_row")]
 fn hw_row(fs: u32) -> (u32, u32, u32, u32) {
     if fs == FAST_FS {
         return (0, 2 * FAST_T - 1, FAST_C4, FAST_T);
