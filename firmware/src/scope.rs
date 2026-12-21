@@ -2098,6 +2098,9 @@ impl Scope {
                 w32(TIM8 + 0x24, FAST_PH.load(Relaxed));
                 w32(TIM8 + 0x10, 0);
                 w32(TIM8 + 0x08, 6); // trigger mode, ITR0 = TIM1
+                // (Two bus reads: an edge still in the synchroniser is in.)
+                r32(TIM8 + 0x08);
+                r32(TIM8 + 0x08);
                 if r32(TIM8) & 1 != 0 {
                     // Started by a stale edge: wait for the real one.
                     w32(TIM8, 0);

@@ -1151,6 +1151,7 @@ fn hit_tests(ck: &mut Ck) {
             scope_ui::MfHit::Clear => Some(200),
             scope_ui::MfHit::Default => Some(201),
             scope_ui::MfHit::Roll(on) => Some(300 + on as u32),
+            scope_ui::MfHit::Fast(on) => Some(302 + on as u32),
             scope_ui::MfHit::Persist(i) => Some(310 + i as u32),
             scope_ui::MfHit::Bright => Some(320),
             scope_ui::MfHit::Grid => Some(321),
