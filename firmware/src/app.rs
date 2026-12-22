@@ -5429,10 +5429,12 @@ impl App {
             }
             #[cfg(feature = "dbg-dev")]
             C::DbgAdcPh(None) => {
-                let (p, sw) = crate::scope::fast_phase();
+                let (p, sw, lost) = crate::scope::fast_phase();
                 out.put_u32(p);
                 out.put_bytes(b",");
                 out.put_u32(sw);
+                out.put_bytes(b",");
+                out.put_u32(lost);
                 true
             }
             #[cfg(feature = "dbg-dev")]

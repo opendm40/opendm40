@@ -169,8 +169,12 @@ const FAST_C2: u32 = 4;
 /// TIM8's count when TIM1's TRGO starts it (0..=2): the ADC clock's phase
 /// against the reads, exact in every record. DBG:ADCPH sets it.
 static FAST_PH: AtomicU32 = AtomicU32::new(FAST_PH_DEFAULT);
-/// Not measured yet: the device check of this option picks it.
-const FAST_PH_DEFAULT: u32 = 0;
+/// Device 2026-12-22, 3.08 MHz sine: at 1 the error against the sine is 50
+/// MS/s's (3.6 codes), at 2 some samples are off by more than 34 codes, at 0
+/// most.
+const FAST_PH_DEFAULT: u32 = 1;
+/// Comparator records dropped, a stream having lost a request (`fast_lost`).
+static FAST_DROP: AtomicU32 = AtomicU32::new(0);
 /// Samples of a half and of the ring / record: half A starts FAST_M / 2
 /// bytes into BUF, which the packing needs (pack10::pack_halves), B after
 /// A with a gap for its discarded first samples (`lin_pre` / 2).
@@ -212,10 +216,10 @@ pub fn set_fast_phase(p: u32) {
     }
 }
 
-/// DBG:ADCPH?: the phase, records started without the TRGO.
+/// DBG:ADCPH?: the phase, records started without the TRGO, records dropped.
 #[cfg_attr(not(feature = "dbg-dev"), allow(dead_code))]
-pub fn fast_phase() -> (u32, u32) {
-    (if fast() { &FAST_PH } else { &ADC_PH }.load(Relaxed), ADC_SW.load(Relaxed))
+pub fn fast_phase() -> (u32, u32, u32) {
+    (if fast() { &FAST_PH } else { &ADC_PH }.load(Relaxed), ADC_SW.load(Relaxed), FAST_DROP.load(Relaxed))
 }
 
 /// Raw sample slot `i` of BUF (`fast`: in its half).
@@ -288,10 +292,12 @@ struct Ring {
     wrap: bool,
     /// The raw samples are in two halves (66.7 MS/s).
     fast: bool,
+    /// `fast_lost`: not a record.
+    lost: bool,
 }
 
 #[link_section = ".sram_bss"]
-static mut RING: Ring = Ring { pk: false, raw: false, rd: 0, t: 0, off: 0, cap: 0, wrap: false, fast: false };
+static mut RING: Ring = Ring { pk: false, raw: false, rd: 0, t: 0, off: 0, cap: 0, wrap: false, fast: false, lost: false };
 
 fn rg() -> &'static mut Ring {
     // SAFETY: main loop only, no reference kept across calls.
@@ -1631,6 +1637,9 @@ impl Scope {
         }
         if live {
             rg().wrap = tc || self.raw_wr() < wr0;
+            if rg().fast && self.hw_mode {
+                self.fast_lost();
+            }
         }
         self.hw.disarm();
         self.hw_mode = false;
@@ -1681,7 +1690,9 @@ impl Scope {
         let head = if was_hw { self.head_hw() } else { 0 };
         let pk = rg().pk;
         let Some((wr, wrapped)) = self.pos(now) else { return true };
-        let (off, len) = if was_rolling || was_stream || was_hw {
+        let (off, len) = if rg().lost {
+            (0, 0)
+        } else if was_rolling || was_stream || was_hw {
             self.span(wrapped, wr)
         } else if if pk { self.roll_written >= self.rec as u64 } else { ndtr == 0 } {
             // Shown: drawn now; else kept untriggered (`finish`).
@@ -1874,6 +1885,22 @@ impl Scope {
         (unsafe { r32(DMA1 + 0x04) } & (1 << 5)) != 0
     }
 
+    /// A stream of a fast comparator ring lost a request to a busy bus: the
+    /// samples after it are paired one off, the record is dropped. TIM1's
+    /// count at the stop tells the lead of stream 4 over stream 2: 1 from
+    /// CC4 to CC2, else 0 (device 2026-12-22: 0.65 % of 7500 rings off).
+    #[inline(never)]
+    #[cfg_attr(all(target_os = "none", not(feature = "memprobe")), link_section = ".text.a2.scope_fast_lost")]
+    fn fast_lost(&mut self) {
+        // SAFETY: register reads, the timer and the streams are stopped.
+        let (c, a, b) = unsafe { (r32(TIM1 + 0x24), r32(S4 + 0x04), r32(S2 + 0x04)) };
+        let m = FAST_M as u32;
+        if (b + m - a) % m != (FAST_C4..FAST_C2).contains(&c) as u32 {
+            rg().lost = true;
+            FAST_DROP.store(FAST_DROP.load(Relaxed) + 1, Relaxed);
+        }
+    }
+
     /// Samples a linear record still misses (0: complete).
     fn raw_left(&self) -> usize {
         (unsafe { r32(S4 + 0x04) + if rg().fast { r32(S2 + 0x04) } else { 0 } }) as usize
@@ -1983,7 +2010,7 @@ impl Scope {
         let (psc, arr, ccr4, step) = hw_row(fs);
         // Slow rates: the DMA fills the staging ring, the polls pack it.
         let pk = fs <= PK_FS;
-        *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false, fast };
+        *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false, fast, lost: false };
         if pk {
             // Coded blocks for the long captures only (Single / DIGitize,
             // roll): the running frames' records fit the packed ring, and
@@ -2021,7 +2048,6 @@ impl Scope {
                 w32(TIM1 + 0x38, FAST_C2);
                 w32(TIM1 + 0x18, 6 << 12);
                 w32(TIM1 + 0x20, 1 << 12 | 1 << 4);
-                w32(TIM1 + 0x0C, 1 << 12 | 1 << 10);
             }
             w32(TIM8 + 0x0C, 0);
             w32(S4 + 0x08, GPIOB_IDR);
@@ -2119,7 +2145,7 @@ impl Scope {
             // The requests on only now, the DMA waiting: one left from the
             // last record would be a sample before the first.
             w32(TIM1 + 0x10, 0);
-            w32(TIM1 + 0x0C, 1 << 12);
+            w32(TIM1 + 0x0C, 1 << 12 | (fast as u32) << 10);
             // The generator's time at the TIM1 start: sample n is taken at
             // CC4 of TIM1 period n + lin_pre, (ccr4 + (n + lin_pre) (arr + 1))
             // (psc + 1) ticks later (both timers on the 200 MHz clock). An interrupt
@@ -2360,6 +2386,9 @@ impl Scope {
     /// `post_for`'s floor is `rec` + 832); more were written when a late
     /// edge wrapped the ring. A coded-ring STOP capture keeps all of it.
     fn hw_trim(&self, (off, len): (usize, usize)) -> (usize, usize) {
+        if rg().lost {
+            return (0, 0);
+        }
         if rg().pk && self.stop_req {
             return (off, len);
         }
