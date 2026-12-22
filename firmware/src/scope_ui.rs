@@ -2255,6 +2255,7 @@ fn row_class(fy: i16, cy: i16, dh: i16) -> u8 {
 /// are grid; R_ALL: all of them).
 /// `col_classes` of fx = 0..=399 (flash): the row loop of a full graph in
 /// strips looks them up per pixel.
+#[cfg_attr(target_os = "none", link_section = ".rodata.a2.colc")]
 static COLC: [u8; GW as usize] = {
     let mut t = [0u8; GW as usize];
     let mut fx = 0;

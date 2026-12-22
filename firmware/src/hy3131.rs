@@ -242,9 +242,15 @@ pub fn timeouts() -> u32 {
     TIMEOUTS.load(Relaxed)
 }
 
-/// Main-loop exchanges so far (`guard`): an exchange during a fast scope
-/// record costs it samples (scope.rs `dmm_wait`).
+/// Main-loop SPI exchanges so far, with this chip (`guard`) and with the SPI
+/// flash (spiflash.rs `select`): one during a fast scope record costs it
+/// samples (scope.rs `dmm_wait`, `flash_hold`).
 static EXCHANGES: AtomicU32 = AtomicU32::new(0);
+
+#[inline(always)]
+pub fn count_exchange() {
+    EXCHANGES.store(EXCHANGES.load(Relaxed).wrapping_add(1), Relaxed);
+}
 
 pub fn exchanges() -> u32 {
     EXCHANGES.load(Relaxed)
@@ -252,7 +258,7 @@ pub fn exchanges() -> u32 {
 
 #[inline(always)]
 fn guard() {
-    EXCHANGES.store(EXCHANGES.load(Relaxed).wrapping_add(1), Relaxed);
+    count_exchange();
     if HANDED.load(Relaxed) {
         FORCED.store(FORCED.load(Relaxed).wrapping_add(1), Relaxed);
         #[cfg(feature = "ad2-isr")]

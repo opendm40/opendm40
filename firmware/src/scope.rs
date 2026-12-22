@@ -562,9 +562,13 @@ pub struct Scope {
     pub hw: HwTrig,
     hw_mode: bool,
     hw_t0: u64,
+    /// The ring position at the last `hw_poll` (`hw_still`).
+    hw_wr: usize,
     /// hy3131::exchanges at the record's start; None: a record no exchange
     /// disturbs noticeably (`DMM_QUIET_FS`).
     quiet: Option<u32>,
+    /// Since when the SPI flash work waits for the record (`flash_hold`).
+    flash_t: u64,
     /// Trigger level and the runt's second level in volts (wave: SI) at
     /// the probe tip: what a scale change keeps (owner 2026-10-25: a V/div
     /// / probe / position change kept the row, so the level in volts
@@ -1021,7 +1025,9 @@ impl Scope {
             hw: HwTrig::new(),
             hw_mode: false,
             hw_t0: 0,
+            hw_wr: usize::MAX,
             quiet: None,
+            flash_t: 0,
             trig_v: f32::NAN,
             runt_v: f32::NAN,
             stored_pos: 0,
@@ -1822,14 +1828,25 @@ impl Scope {
     /// flight, but no longer than `DMM_WAIT_MS` (its input protection polls
     /// too), or `DMM_WAIT_POST_MS` with the trigger in and only the post
     /// part missing. A poll that does not wait drops the record (`requiet`).
-    pub fn dmm_wait(&self, now: u64, due: u64) -> bool {
+    pub fn dmm_wait(&mut self, now: u64, due: u64) -> bool {
         self.quiet_rec()
             && (now < due + DMM_WAIT_MS
-                || (now < due + DMM_WAIT_POST_MS && self.hw_mode && self.hw.status() == Status::Fired))
+                || (now < due + DMM_WAIT_POST_MS && self.hw_mode && self.hw.fired()))
     }
 
-    /// Drop the record in flight when a HY3131 exchange fell into it (the
-    /// DMM poll after its wait, a function change): `acquire` starts a new
+    /// Asked once per pass: the SPI flash work (settings file, USB disk,
+    /// screenshot preparation) waits for the end of the record in flight,
+    /// but no longer than `DMM_WAIT_POST_MS`; then it has one pass.
+    pub fn flash_hold(&mut self, now: u64) -> bool {
+        let hold = self.quiet_rec() && now < self.flash_t + DMM_WAIT_POST_MS;
+        if !hold {
+            self.flash_t = now;
+        }
+        hold
+    }
+
+    /// Drop the record in flight when an SPI exchange fell into it (the DMM
+    /// poll or the flash work after its wait, a function change): `acquire` starts a new
     /// one, the Auto deadline runs on.
     pub fn requiet(&mut self) {
         if self.busy && self.quiet.is_some() && !self.quiet_rec() {
@@ -2205,6 +2222,19 @@ impl Scope {
         (off, n)
     }
 
+    /// The ring position has not moved since the last poll. At the fast rates
+    /// it is read again 1 us (over two samples) later: the ring may have gone
+    /// round exactly once.
+    fn hw_still(&mut self, wr: usize) -> bool {
+        let same = wr == self.hw_wr;
+        self.hw_wr = wr;
+        if same && self.quiet.is_some() {
+            crate::clock::delay_us(1);
+            return self.raw_wr() == wr;
+        }
+        same
+    }
+
     /// Hardware-trigger acquisition in flight: arm after the pre-trigger part,
     /// then wait for TIM2 to gate TIM1 off (Done) or for the Auto timeout.
     fn hw_poll(&mut self, now: u64) -> Option<Frame<'static>> {
@@ -2212,7 +2242,20 @@ impl Scope {
             self.halt();
             return None;
         };
-        let st = self.hw.status();
+        // The timers are left alone while the DMA writes (hwtrig `status`): a
+        // record that ended stands still. Before that only the deadline of a
+        // whole record needs to know whether the edge came.
+        let need = if self.stop_req { self.screen } else { self.rec };
+        let due = now >= self.deadline && (wrapped || wr >= need);
+        let st = if !self.hw.is_armed() || self.hw_still(wr) {
+            self.hw.status()
+        } else if !due {
+            return None;
+        } else if self.hw.fired() {
+            Status::Fired
+        } else {
+            Status::Armed
+        };
         // Health: nothing written 100 ms after the start means the TIM1 gate
         // is stuck: give up on the comparator for good (a hardware fault, not
         // a signal condition; DBG:HWTRIG:ENABLE 1 retries), the software
@@ -2242,8 +2285,7 @@ impl Scope {
                 // post part still running (Fired), the trigger kept if a
                 // screen around it is in. Else the timeout waits for a whole
                 // record (`rec` samples, as a triggered one).
-                let need = if self.stop_req { self.screen } else { self.rec };
-                if (st != Status::Armed && !self.stop_req) || now < self.deadline || !(wrapped || wr >= need) {
+                if (st != Status::Armed && !self.stop_req) || !due {
                     return None;
                 }
                 // Re-read after the stop: the DMA was still running above.
@@ -2582,6 +2624,7 @@ impl Scope {
             self.start();
             rg().t = now;
             self.hw_t0 = now;
+            self.hw_wr = usize::MAX;
             self.st_poll = now;
             if self.deadline == 0 {
                 // Auto: untriggered frame after the stock timeout. A STOP's
