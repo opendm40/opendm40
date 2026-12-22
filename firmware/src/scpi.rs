@@ -1003,7 +1003,8 @@ pub enum Cmd {
     AcqSrate,
     /// ACQuire:FAST: 66.7 MS/s in place of 50 (scope::fast).
     AcqFast(Option<bool>),
-    /// DBG:ADCPH <0..2>: the scope ADC clock's phase at 66.7 MS/s.
+    /// DBG:ADCPH <0..3>: the scope ADC clock's phase against the reads, of the
+    /// rate in use at the fast timebases (50 or 66.7 MS/s: 0..2).
     #[cfg_attr(not(feature = "dbg-dev"), allow(dead_code))]
     DbgAdcPh(Option<u32>),
     /// Debug: sample the DAC output pin PA4 with the MCU ADC.
@@ -2500,7 +2501,7 @@ impl Scpi {
                 #[cfg(feature = "dbg-dev")]
                 _ if p0 == b"DBG" && parts.get(1) == Some(&&b"ADCPH"[..]) => match parse_num(arg) {
                     _ if query => out = Out::Instr(Cmd::DbgAdcPh(None)),
-                    Some(v) if (0.0..=2.0).contains(&v) => out = Out::Instr(Cmd::DbgAdcPh(Some(v as u32))),
+                    Some(v) if (0.0..=3.0).contains(&v) => out = Out::Instr(Cmd::DbgAdcPh(Some(v as u32))),
                     _ => self.err_arg(no_arg, "Illegal parameter value"),
                 },
                 #[cfg(feature = "dbg-dev")]

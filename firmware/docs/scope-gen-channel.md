@@ -90,8 +90,7 @@ The trigger type (pulse / runt) does not apply to GEN: edge only.
 ### 1.5 Unknowns, device check
 
 The lag between the timers and the voltage at the CH1 input (DAC settling,
-the generator's output stage, the scope's front end and the ADC pipeline,
-the TIM8 latch below 50 MS/s) defaults to 185 ns (37 ticks), measured on
+the generator's output stage, the scope's front end and the ADC pipeline) defaults to 185 ns (37 ticks), measured on
 the PWM path (`DBG:GENTRIG:LAG 188`: the CH1 crossing within 2 ns of T at
 100 ns and 10 ns/div); the DAC path's lag is not measured (*unknown*). It matters at the fast
 timebases only (40 px per division: a 100 ns lag is 40 px at 100 ns/div,
