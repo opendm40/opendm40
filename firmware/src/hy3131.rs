@@ -242,8 +242,17 @@ pub fn timeouts() -> u32 {
     TIMEOUTS.load(Relaxed)
 }
 
+/// Main-loop exchanges so far (`guard`): an exchange during a fast scope
+/// record costs it samples (scope.rs `dmm_wait`).
+static EXCHANGES: AtomicU32 = AtomicU32::new(0);
+
+pub fn exchanges() -> u32 {
+    EXCHANGES.load(Relaxed)
+}
+
 #[inline(always)]
 fn guard() {
+    EXCHANGES.store(EXCHANGES.load(Relaxed).wrapping_add(1), Relaxed);
     if HANDED.load(Relaxed) {
         FORCED.store(FORCED.load(Relaxed).wrapping_add(1), Relaxed);
         #[cfg(feature = "ad2-isr")]

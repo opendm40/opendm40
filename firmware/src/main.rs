@@ -351,6 +351,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
     let mut touch_events = 0u32;
     let mut next_touch = 0u64;
     let mut next_poll = 0u64;
+    let mut dmm_due: Option<u64> = None;
     let mut draw_hold_until = 0u64;
     // DBG:KEY n,ms: the deferred key-up (code, due time).
     let mut dbg_key_up: Option<(u8, u64)> = None;
@@ -1951,6 +1952,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
         mark(3, &mut ts);
         if now >= next_poll {
             next_poll = now + 5;
+            dmm_due = dmm_due.or(Some(now));
             prof::enter(prof::BT);
             // Module power (PC0) follows the BT setting.
             bt.power(app.bt_on);
@@ -1975,6 +1977,10 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
             }
             prof::exit(prof::BT);
             mark(4, &mut ts);
+        }
+        // The DMM poll waits for a fast scope record (scope.rs `dmm_wait`).
+        if dmm_due.is_some_and(|t| busy || !app.scope.dmm_wait(now, t)) {
+            dmm_due = None;
             prof::enter(prof::DMM);
             if !busy {
                 if let Some(raw) = app.dmm.poll(&mut clk) {
@@ -2012,6 +2018,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
             }
             // The beeper indicator follows the comparator read just now.
             app.beep_ind(now, can_draw, !busy);
+            app.scope.requiet();
             prof::exit(prof::DMM);
             mark(5, &mut ts);
         }

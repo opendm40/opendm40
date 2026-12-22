@@ -106,6 +106,15 @@ const _: () = assert!(PCAP * 10 / 8 <= RB && CAP % 4 == 0);
 /// the record grew).
 pub const INRUSH_LEN: usize = 26 * 1024;
 const _: () = assert!(INRUSH_LEN <= CAP);
+/// Records from this rate up are taken without a HY3131 exchange: its SPI2 and
+/// GPIO accesses, back to back, hold up the DMA's reads of the ADC (over the
+/// AHB1 bus they share, inferred), and the record has samples read late (the neighbouring
+/// conversion) or, at 50 MS/s, lost. Device 2026-12-22, 5 MS/s: one register
+/// read in a loop spoiled every record, 0 of 400 M samples wrong with the CPU
+/// off the bus. The whole CAP takes 18 ms at the lowest of these rates.
+const DMM_QUIET_FS: u32 = 2_500_000;
+const DMM_WAIT_MS: u64 = 20;
+const DMM_WAIT_POST_MS: u64 = 40;
 /// Linear record length at sample rate `fs`: the whole CAP, but no longer
 /// in time than max(26 K samples, 0.1 s), so a slow timebase's pulse / runt
 /// frame (one complete linear record each) does not wait longer than
@@ -553,6 +562,9 @@ pub struct Scope {
     pub hw: HwTrig,
     hw_mode: bool,
     hw_t0: u64,
+    /// hy3131::exchanges at the record's start; None: a record no exchange
+    /// disturbs noticeably (`DMM_QUIET_FS`).
+    quiet: Option<u32>,
     /// Trigger level and the runt's second level in volts (wave: SI) at
     /// the probe tip: what a scale change keeps (owner 2026-10-25: a V/div
     /// / probe / position change kept the row, so the level in volts
@@ -1009,6 +1021,7 @@ impl Scope {
             hw: HwTrig::new(),
             hw_mode: false,
             hw_t0: 0,
+            quiet: None,
             trig_v: f32::NAN,
             runt_v: f32::NAN,
             stored_pos: 0,
@@ -1800,6 +1813,31 @@ impl Scope {
         Some((start, trig))
     }
 
+    /// The record in flight must not see a HY3131 exchange, and has not.
+    fn quiet_rec(&self) -> bool {
+        self.busy && self.quiet == Some(crate::hy3131::exchanges())
+    }
+
+    /// The DMM poll due since `due` waits for the end of the record in
+    /// flight, but no longer than `DMM_WAIT_MS` (its input protection polls
+    /// too), or `DMM_WAIT_POST_MS` with the trigger in and only the post
+    /// part missing. A poll that does not wait drops the record (`requiet`).
+    pub fn dmm_wait(&self, now: u64, due: u64) -> bool {
+        self.quiet_rec()
+            && (now < due + DMM_WAIT_MS
+                || (now < due + DMM_WAIT_POST_MS && self.hw_mode && self.hw.status() == Status::Fired))
+    }
+
+    /// Drop the record in flight when a HY3131 exchange fell into it (the
+    /// DMM poll after its wait, a function change): `acquire` starts a new
+    /// one, the Auto deadline runs on.
+    pub fn requiet(&mut self) {
+        if self.busy && self.quiet.is_some() && !self.quiet_rec() {
+            self.halt();
+            self.quiet = None;
+        }
+    }
+
     fn start(&mut self) {
         let fs = TB[self.s.tb].0;
         let (_, psc, arr, ccr4) = *HW.iter().find(|h| h.0 == fs).unwrap_or(&HW[0]);
@@ -1893,6 +1931,7 @@ impl Scope {
                 self.hw.prepare(psc, arr, self.hw_post() as u32, code, self.s.rising);
             }
             self.hw_mode = hw;
+            self.quiet = (fs >= DMM_QUIET_FS && !self.rolling && !stream).then(crate::hy3131::exchanges);
             self.rec_base = 0;
             // TIM1's OC2REF (TRGO) starts TIM8: the same phase of the ADC
             // clock at the reads (CC4) in every record and at every rate, a
@@ -2532,6 +2571,7 @@ impl Scope {
         if !self.powered || now < self.relay_until {
             return None;
         }
+        self.requiet();
         if !self.busy {
             if self.hold_restart {
                 return None;
