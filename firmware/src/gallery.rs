@@ -1027,6 +1027,8 @@ impl Tb {
 }
 
 /// "S003    BMP" -> "S003.BMP".
+#[inline(never)] // region A2 (link-native.x)
+#[cfg_attr(target_os = "none", link_section = ".text.a2.name_txt")]
 fn name_txt(n: &[u8; 11]) -> Tb {
     let mut t = Tb::new();
     for &c in n[..8].iter().filter(|&&c| c != b' ') {
