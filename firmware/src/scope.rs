@@ -158,6 +158,16 @@ fn base() -> *mut u8 {
 /// second stream latched the port for the first: about 1 % at 5 .. 25 MS/s.
 /// DBG:ADCPH sets it.
 pub static ADC_PH: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(1);
+/// Below `DMM_QUIET_FS` the ADC clock stands still for the first `ADC_HOLD`
+/// ticks of every TIM1 period, the read at `ADC_HOLD_RD`: records there are
+/// too long to keep the DMM's exchanges out, so the port holds the conversion
+/// while a read waits for the bus. The clock rests high (low = sleep,
+/// datasheet). Not a slower clock instead: the input bias current follows the
+/// clock (5 MHz: 5.5 codes of offset, device 2026-12-22).
+const ADC_HOLD: u32 = 40;
+const ADC_HOLD_RD: u32 = 16;
+/// First samples of a stream record read before the ADC is awake (400 ns).
+const HEAD_STREAM: usize = 2;
 /// Records whose TIM8 the TRGO did not start (started by software then).
 pub static ADC_SW: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
@@ -1857,7 +1867,11 @@ impl Scope {
 
     fn start(&mut self) {
         let fs = TB[self.s.tb].0;
-        let (_, psc, arr, ccr4) = *HW.iter().find(|h| h.0 == fs).unwrap_or(&HW[0]);
+        let (_, psc, arr, mut ccr4) = *HW.iter().find(|h| h.0 == fs).unwrap_or(&HW[0]);
+        let hold = fs < DMM_QUIET_FS;
+        if hold {
+            ccr4 = (ADC_HOLD_RD / (psc + 1)).max(1);
+        }
         // Slow rates: the DMA fills the staging ring, the polls pack it.
         let pk = fs <= PK_FS;
         *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false };
@@ -1955,17 +1969,29 @@ impl Scope {
             // TIM1 period being whole ADC clocks. It rises as the second
             // period begins (50 MS/s) or at count 4 of the first.
             let ph = ADC_PH.load(Relaxed).wrapping_add(2).wrapping_sub(ccr4 * (psc + 1)) & 3;
-            let (ccr2, oc2m) = if arr == 3 { (2, 6 << 12) } else { (4, 7 << 12) };
+            let (ccr2, oc2m) = if arr == 3 {
+                (2, 6 << 12)
+            } else if hold {
+                ((ADC_HOLD / (psc + 1)).max(2), 7 << 12)
+            } else {
+                (4, 7 << 12)
+            };
             w32(TIM1 + 0x38, ccr2);
             w32(TIM1 + 0x18, oc2m);
             w32(TIM1 + 0x04, 5 << 4);
             w32(TIM8 + 0x14, 1);
             w32(TIM8 + 0x24, ph);
             w32(TIM8 + 0x10, 0);
-            w32(TIM8 + 0x08, 6); // trigger mode, ITR0 = TIM1
+            // Trigger mode, ITR0 = TIM1; `hold`: gated, OC2REF low = stopped.
+            // A gate open for a whole number of ADC clocks: the count rests
+            // at 0 (output high) in every period.
+            w32(TIM8 + 0x08, if hold { 5 } else { 6 });
             r32(TIM8 + 0x08);
             r32(TIM8 + 0x08);
-            if r32(TIM8) & 1 != 0 {
+            if hold {
+                w32(TIM8, 1);
+                w32(TIM8 + 0x24, 0);
+            } else if r32(TIM8) & 1 != 0 {
                 w32(TIM8, 0); // a stale edge: wait for the real one
                 w32(TIM8 + 0x24, ph);
             }
@@ -2841,7 +2867,7 @@ impl Scope {
             None => len - self.screen,
         };
         let trig = t.map(|_| start + pre);
-        self.snapshot_mark(off, len, start + self.screen / 2, trig, false, 0);
+        self.snapshot_mark(off, len, start + self.screen / 2, trig, false, if base == 0 { HEAD_STREAM } else { 0 });
         self.emit(start, trig)
     }
 
