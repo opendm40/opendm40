@@ -2,9 +2,10 @@
 //! vertical and offset maps (scope_gen_ui_v2_6.h).
 //!
 //! ADC 3PA1030 (10 bit) on PB0..PB9, clocked by TIM8 CH1 on PC6 at 50 MHz.
-//! fs >= 50 MS/s: DMA1 stream 4 ch 6 (TIM1_CH4) GPIOB->IDR -> record;
-//! fs <  50 MS/s: stream 3 ch 7 (TIM8_CH2) latches IDR at 50 MHz, stream 4 copies
-//! the latch into the record at fs (as the stock firmware).
+//! DMA1 stream 4 ch 6 (TIM1_CH4) GPIOB->IDR -> record at every rate, TIM1
+//! starting the ADC clock (ADC_PH). The log (`log_run`) still reads as the
+//! stock firmware does below 50 MS/s: stream 3 ch 7 (TIM8_CH2) latches IDR at
+//! 50 MHz, stream 4 copies the latch.
 //! Software trigger: fs > STREAM_FS: one linear record per frame (CAP
 //! samples), the crossing searched over every position that leaves a full
 //! screen around it; fs <= STREAM_FS: a circular record searched continuously
@@ -12,6 +13,8 @@
 //! The analog front end is powered by PC4 (the stock raises it on the scope /
 //! generator pages and lowers PE2, the DMM side; see rails()). While PC4 is
 //! off poll() returns nothing (the scope is paused, the last frame stays).
+
+use core::sync::atomic::Ordering::Relaxed;
 
 use crate::hwtrig::{self, HwTrig, Status};
 use crate::mmio::{modify32, r32, w32};
@@ -103,6 +106,15 @@ const _: () = assert!(PCAP * 10 / 8 <= RB && CAP % 4 == 0);
 /// the record grew).
 pub const INRUSH_LEN: usize = 26 * 1024;
 const _: () = assert!(INRUSH_LEN <= CAP);
+/// Records from this rate up are taken without a HY3131 exchange: its SPI2 and
+/// GPIO accesses, back to back, hold up the DMA's reads of the ADC (over the
+/// AHB1 bus they share, inferred), and the record has samples read late (the neighbouring
+/// conversion) or, at 50 MS/s, lost. Device 2026-12-22, 5 MS/s: one register
+/// read in a loop spoiled every record, 0 of 400 M samples wrong with the CPU
+/// off the bus. The whole CAP takes 18 ms at the lowest of these rates.
+const DMM_QUIET_FS: u32 = 2_500_000;
+const DMM_WAIT_MS: u64 = 20;
+const DMM_WAIT_POST_MS: u64 = 40;
 /// Linear record length at sample rate `fs`: the whole CAP, but no longer
 /// in time than max(26 K samples, 0.1 s), so a slow timebase's pulse / runt
 /// frame (one complete linear record each) does not wait longer than
@@ -110,12 +122,12 @@ const _: () = assert!(INRUSH_LEN <= CAP);
 fn lin_len(fs: u32) -> usize {
     (fs as usize / 10).clamp(INRUSH_LEN, CAP)
 }
-/// Stale samples held at the front of a comparator ring record
-/// (dlog::scope_hold_head; device 2026-11-01 at 12.5 MS/s, also after the
-/// ring wrapped: why there, unknown). The linear records discard theirs
-/// instead (PRE); the stream path (fs <= STREAM_FS: sample 0 read 400 ns
-/// or more after the start) showed none.
-const HEAD_HW: usize = 2;
+/// First samples of a comparator ring, read before the ADC's output is valid
+/// (dlog::scope_stale_head): not part of a record (`Ring::head`). The linear
+/// records discard theirs in DMA.pre.
+const HEAD_HW: usize = 8;
+/// Newest samples dropped when the CPU stops a running record (`Ring::tail`).
+const TAIL: usize = 8;
 /// Slots in front of the record for the samples a linear record discards
 /// (dlog::scope_stale_head, at most 21 at 50 MS/s): the DMA starts at
 /// pre[PRE - k], so the record's sample 0 lands at buf[0].
@@ -137,6 +149,28 @@ fn base() -> *mut u8 {
     unsafe { core::ptr::addr_of_mut!(DMA.buf) as *mut u8 }
 }
 
+/// TIM8's count (0..=3) when TIM1 starts it, as at 50 MS/s: the ADC clock's
+/// phase against the reads (`start` keeps it at every rate). The DMA reads
+/// the port itself; a read held up by the bus takes the next conversion.
+/// Device 2026-12-22, 3.08 MHz sine: 0, 1 and 2 a few samples in a million,
+/// 3 about 1 % (50 MS/s) to 7 % (5 MS/s). Before, TIM8 was started by a
+/// register write of its own (any of the four phases), and below 50 MS/s a
+/// second stream latched the port for the first: about 1 % at 5 .. 25 MS/s.
+/// DBG:ADCPH sets it.
+pub static ADC_PH: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(1);
+/// Below `DMM_QUIET_FS` the ADC clock stands still for the first `ADC_HOLD`
+/// ticks of every TIM1 period, the read at `ADC_HOLD_RD`: records there are
+/// too long to keep the DMM's exchanges out, so the port holds the conversion
+/// while a read waits for the bus. The clock rests high (low = sleep,
+/// datasheet). Not a slower clock instead: the input bias current follows the
+/// clock (5 MHz: 5.5 codes of offset, device 2026-12-22).
+const ADC_HOLD: u32 = 40;
+const ADC_HOLD_RD: u32 = 16;
+/// First samples of a stream record read before the ADC is awake (400 ns).
+const HEAD_STREAM: usize = 2;
+/// Records whose TIM8 the TRGO did not start (started by software then).
+pub static ADC_SW: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 /// Ring state (SRAM, not the TCM `Scope`: the stack is at its budget).
 struct Ring {
     /// The acquisition in flight / the wave view uses the packed ring.
@@ -152,10 +186,17 @@ struct Ring {
     /// The raw ring had wrapped when `halt` stopped it (`pos` after the
     /// stop: the disable itself sets TCIF4).
     wrap: bool,
+    /// Newest raw samples to drop: `halt` stopped a record at
+    /// DMM_QUIET_FS or faster while the DMA wrote it: `halt`'s own register
+    /// accesses hold the last reads up.
+    tail: usize,
+    /// First samples of the acquisition a record leaves out (HEAD_HW,
+    /// HEAD_STREAM; 0: linear and coded records).
+    head: usize,
 }
 
 #[link_section = ".sram_bss"]
-static mut RING: Ring = Ring { pk: false, raw: false, rd: 0, t: 0, off: 0, cap: 0, wrap: false };
+static mut RING: Ring = Ring { pk: false, raw: false, rd: 0, t: 0, off: 0, cap: 0, wrap: false, tail: 0, head: 0 };
 
 fn rg() -> &'static mut Ring {
     // SAFETY: main loop only, no reference kept across calls.
@@ -538,6 +579,13 @@ pub struct Scope {
     pub hw: HwTrig,
     hw_mode: bool,
     hw_t0: u64,
+    /// The ring position at the last `hw_poll` (`hw_still`).
+    hw_wr: usize,
+    /// hy3131::exchanges at the record's start; None: a record no exchange
+    /// disturbs noticeably (`DMM_QUIET_FS`).
+    quiet: Option<u32>,
+    /// Since when the SPI flash work waits for the record (`flash_hold`).
+    flash_t: u64,
     /// Trigger level and the runt's second level in volts (wave: SI) at
     /// the probe tip: what a scale change keeps (owner 2026-10-25: a V/div
     /// / probe / position change kept the row, so the level in volts
@@ -994,6 +1042,9 @@ impl Scope {
             hw: HwTrig::new(),
             hw_mode: false,
             hw_t0: 0,
+            hw_wr: usize::MAX,
+            quiet: None,
+            flash_t: 0,
             trig_v: f32::NAN,
             runt_v: f32::NAN,
             stored_pos: 0,
@@ -1474,17 +1525,22 @@ impl Scope {
         // then the flag: a wrap between the two reads sets the flag, one
         // after them moves the write position back.
         let live = (unsafe { r32(S4) } & 1) != 0;
+        self.hw_wr = self.raw_wr();
+        let moves = !self.hw_still(self.hw_wr);
         let wr0 = self.raw_wr();
         let tc = self.raw_tc();
         unsafe {
             modify32(TIM1, 1, 0);
+            w32(TIM8 + 0x08, 0); // no longer started by TIM1
             modify32(TIM8, 1, 0);
             w32(S4, 0);
             w32(S3, 0);
             while r32(S4) & 1 != 0 || r32(S3) & 1 != 0 {}
         }
         if live {
-            rg().wrap = tc || self.raw_wr() < wr0;
+            let wr = self.raw_wr();
+            rg().wrap = tc || wr < wr0;
+            rg().tail = if moves { TAIL } else { 0 };
         }
         self.hw.disarm();
         self.hw_mode = false;
@@ -1532,7 +1588,6 @@ impl Scope {
         // Read after the stop: the DMA was still running before it.
         let ndtr = unsafe { r32(S4 + 0x04) } as usize;
         self.stored_valid = false;
-        let head = if was_hw { HEAD_HW } else { 0 };
         let pk = rg().pk;
         let Some((wr, wrapped)) = self.pos(now) else { return true };
         let (off, len) = if was_rolling || was_stream || was_hw {
@@ -1545,39 +1600,26 @@ impl Scope {
         } else {
             // Samples written so far, less the discarded front (DMA.pre).
             let n = self.rec + self.lin_pre;
-            (0, (n - ndtr.min(n)).saturating_sub(self.lin_pre))
+            (0, (n - ndtr.min(n)).saturating_sub(self.lin_pre + rg().tail))
         };
         if was_stream && !pk {
             // GEN / CH2: the raw ring's first stored sample, absolute.
             self.rec_base = self.stream_wr(now).unwrap_or(0).saturating_sub(len as u64);
         }
         if was_rolling {
-            self.snapshot_mark(off, len, len.saturating_sub(1), None, true, 0);
+            self.snapshot_mark(off, len, len.saturating_sub(1), None, true);
             return true;
         }
-        self.snapshot_mark(off, len, len.saturating_sub(self.screen / 2), None, false, head);
+        self.snapshot_mark(off, len, len.saturating_sub(self.screen / 2), None, false);
         false
     }
 
     /// Pack a raw record (once), then mark ring slots off .. off + len as
     /// the stored record, captured with the current settings (fs, range).
-    /// `head`: the record's first samples are the acquisition's first
-    /// conversions, stale (HEAD_HW, the comparator ring; held at the next
-    /// one's code before packing, as dlog::scope_hold_head), 0: none (a
-    /// linear record dropped its stale samples in DMA.pre; stream, roll,
-    /// the coded ring at <= PK_FS, wave view).
-    fn snapshot_mark(&mut self, off: usize, len: usize, anchor: usize, trig: Option<usize>, roll: bool, head: usize) {
+    fn snapshot_mark(&mut self, off: usize, len: usize, anchor: usize, trig: Option<usize>, roll: bool) {
         let r = rg();
         if r.raw {
             r.raw = false;
-            if head > 0 && len > head {
-                // SAFETY: main loop, the DMA is stopped (raw ring of CAP).
-                let b = unsafe { &mut *core::ptr::addr_of_mut!(DMA.buf) };
-                let v = b[(off + head) % CAP] & 0x3FF;
-                for i in 0..head {
-                    b[(off + i) % CAP] = v;
-                }
-            }
             pack10::pack_in_place(base(), ((off + len).min(CAP) + 3) & !3);
         }
         r.off = off;
@@ -1628,7 +1670,8 @@ impl Scope {
         if rg().pk {
             return (crate::cring::first() as usize, crate::cring::live() as usize);
         }
-        if wrapped { (wr % self.cap(), self.cap()) } else { (0, wr) }
+        let (off, n) = if wrapped { (wr, CAP) } else { (rg().head, wr.saturating_sub(rg().head)) };
+        (off, n.saturating_sub(rg().tail))
     }
 
     /// Coded ring: the staging samples the DMA wrote since the last call
@@ -1758,7 +1801,7 @@ impl Scope {
         // the whole record (rec_split), not of its first screen.
         let lo = self.rec_split().0.min(pre + win);
         // Pack once here (snapshot_mark), then search in the packed record.
-        self.snapshot_mark(0, n, 0, None, false, 0);
+        self.snapshot_mark(0, n, 0, None, false);
         let data = self.rec_view();
         let trig = if self.gen_src() {
             self.gen_next(lo as u64).map(|t| t as usize).filter(|&t| t <= pre + win)
@@ -1784,12 +1827,52 @@ impl Scope {
         Some((start, trig))
     }
 
+    /// The record in flight must not see a HY3131 exchange, and has not.
+    fn quiet_rec(&self) -> bool {
+        self.busy && self.quiet == Some(crate::hy3131::exchanges())
+    }
+
+    /// The DMM poll due since `due` waits for the end of the record in
+    /// flight, but no longer than `DMM_WAIT_MS` (its input protection polls
+    /// too), or `DMM_WAIT_POST_MS` with the trigger in and only the post
+    /// part missing. A poll that does not wait drops the record (`requiet`).
+    pub fn dmm_wait(&mut self, now: u64, due: u64) -> bool {
+        self.quiet_rec()
+            && (now < due + DMM_WAIT_MS
+                || (now < due + DMM_WAIT_POST_MS && self.hw_mode && self.hw.fired()))
+    }
+
+    /// Asked once per pass: the SPI flash work (settings file, USB disk,
+    /// screenshot preparation) waits for the end of the record in flight,
+    /// but no longer than `DMM_WAIT_POST_MS`; then it has one pass.
+    pub fn flash_hold(&mut self, now: u64) -> bool {
+        let hold = self.quiet_rec() && now < self.flash_t + DMM_WAIT_POST_MS;
+        if !hold {
+            self.flash_t = now;
+        }
+        hold
+    }
+
+    /// Drop the record in flight when an SPI exchange fell into it (the DMM
+    /// poll or the flash work after its wait, a function change): `acquire` starts a new
+    /// one, the Auto deadline runs on.
+    pub fn requiet(&mut self) {
+        if self.busy && self.quiet.is_some() && !self.quiet_rec() {
+            self.halt();
+            self.quiet = None;
+        }
+    }
+
     fn start(&mut self) {
         let fs = TB[self.s.tb].0;
-        let (_, psc, arr, ccr4) = *HW.iter().find(|h| h.0 == fs).unwrap_or(&HW[0]);
+        let (_, psc, arr, mut ccr4) = *HW.iter().find(|h| h.0 == fs).unwrap_or(&HW[0]);
+        let hold = fs < DMM_QUIET_FS;
+        if hold {
+            ccr4 = (ADC_HOLD_RD / (psc + 1)).max(1);
+        }
         // Slow rates: the DMA fills the staging ring, the polls pack it.
         let pk = fs <= PK_FS;
-        *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false };
+        *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false, tail: 0, head: 0 };
         if pk {
             // Coded blocks for the long captures only (Single / DIGitize,
             // roll): the running frames' records fit the packed ring, and
@@ -1819,20 +1902,10 @@ impl Scope {
             w32(TIM1 + 0x1C, 6 << 12);
             w32(TIM1 + 0x20, 1 << 12);
             w32(TIM1 + 0x44, 1 << 15);
-            w32(TIM1 + 0x0C, 1 << 12);
+            w32(TIM1 + 0x0C, 0);
             w32(TIM1 + 0x14, 1);
-            let src = if fs >= 50_000_000 {
-                w32(TIM8 + 0x0C, 0);
-                GPIOB_IDR
-            } else {
-                w32(TIM8 + 0x0C, 1 << 10);
-                w32(S3 + 0x08, GPIOB_IDR);
-                w32(S3 + 0x0C, core::ptr::addr_of!(LATCH) as u32);
-                w32(S3 + 0x04, 2);
-                w32(S3, (7 << 25) | (3 << 16) | (1 << 13) | (1 << 11) | (1 << 8) | 1);
-                core::ptr::addr_of!(LATCH) as u32
-            };
-            w32(S4 + 0x08, src);
+            w32(TIM8 + 0x0C, 0);
+            w32(S4 + 0x08, GPIOB_IDR);
             // Roll from 200 ms/div (TB_ROLL) when Roll is on, except in Single,
             // which captures a full linear record like the stock Single mode.
             self.rolling = self.roll_ok();
@@ -1886,9 +1959,58 @@ impl Scope {
                 let code = self.trig_code() as f32;
                 self.hw.prepare(psc, arr, self.hw_post() as u32, code, self.s.rising);
             }
+            if !hold && arr != 3 {
+                // Stream 3 reads the port on every ADC clock into LATCH, for
+                // nothing: with the DMA as busy as at 50 MS/s a CPU access
+                // no longer holds stream 4's reads up (the DMM channel's ISR
+                // did, by up to 3 conversions). Requested 2 ticks from the
+                // phase; at 0 and 1 the two streams meet.
+                w32(TIM8 + 0x0C, 1 << 10);
+                w32(TIM8 + 0x38, (ADC_PH.load(Relaxed) + 2) & 3);
+                w32(S3 + 0x08, GPIOB_IDR);
+                w32(S3 + 0x0C, core::ptr::addr_of!(LATCH) as u32);
+                w32(S3 + 0x04, 2);
+                w32(S3, (7 << 25) | (1 << 13) | (1 << 11) | (1 << 8) | 1);
+            }
+            rg().head = if pk { 0 } else if hw { HEAD_HW } else if stream { HEAD_STREAM } else { 0 };
             self.hw_mode = hw;
+            self.quiet = (fs >= DMM_QUIET_FS && !self.rolling && !stream).then(crate::hy3131::exchanges);
             self.rec_base = 0;
-            w32(TIM8, 1);
+            // TIM1's OC2REF (TRGO) starts TIM8: the same phase of the ADC
+            // clock at the reads (CC4) in every record and at every rate, a
+            // TIM1 period being whole ADC clocks. It rises as the second
+            // period begins (50 MS/s) or at count 4 of the first.
+            let ph = ADC_PH.load(Relaxed).wrapping_add(2).wrapping_sub(ccr4 * (psc + 1)) & 3;
+            let (ccr2, oc2m) = if arr == 3 {
+                (2, 6 << 12)
+            } else if hold {
+                ((ADC_HOLD / (psc + 1)).max(2), 7 << 12)
+            } else {
+                (4, 7 << 12)
+            };
+            w32(TIM1 + 0x38, ccr2);
+            w32(TIM1 + 0x18, oc2m);
+            w32(TIM1 + 0x04, 5 << 4);
+            w32(TIM8 + 0x14, 1);
+            w32(TIM8 + 0x24, ph);
+            w32(TIM8 + 0x10, 0);
+            // Trigger mode, ITR0 = TIM1; `hold`: gated, OC2REF low = stopped.
+            // A gate open for a whole number of ADC clocks: the count rests
+            // at 0 (output high) in every period.
+            w32(TIM8 + 0x08, if hold { 5 } else { 6 });
+            r32(TIM8 + 0x08);
+            r32(TIM8 + 0x08);
+            if hold {
+                w32(TIM8, 1);
+                w32(TIM8 + 0x24, 0);
+            } else if r32(TIM8) & 1 != 0 {
+                w32(TIM8, 0); // a stale edge: wait for the real one
+                w32(TIM8 + 0x24, ph);
+            }
+            // The requests on only now, the DMA waiting: one left from the
+            // last record would be a sample before the first.
+            w32(TIM1 + 0x10, 0);
+            w32(TIM1 + 0x0C, 1 << 12);
             // The generator's time at the TIM1 start: sample n is taken at
             // CC4 of TIM1 period n + lin_pre, (ccr4 + (n + lin_pre) (arr + 1))
             // (psc + 1) ticks later (both timers on the 200 MHz clock). An interrupt
@@ -1896,6 +2018,11 @@ impl Scope {
             let g = if gen && !self.wave { crate::gen::now() } else { None };
             w32(TIM1, 1);
             let d_en = r32(DWT_CYCCNT);
+            while r32(DWT_CYCCNT).wrapping_sub(d_en) < 48 + 4 * psc {}
+            if r32(TIM8) & 1 == 0 {
+                w32(TIM8, 1);
+                ADC_SW.store(ADC_SW.load(Relaxed) + 1, Relaxed);
+            }
             self.t_step = ((psc + 1) * (arr + 1)) as f32;
             let c0 = ccr4 + self.lin_pre as u32 * (arr + 1);
             self.t_s0 = (!hw).then(|| d_en.wrapping_add(c0 * (psc + 1)));
@@ -2133,6 +2260,19 @@ impl Scope {
         (off, n)
     }
 
+    /// The ring position has not moved since the last poll. At the fast rates
+    /// it is read again 1 us (over two samples) later: the ring may have gone
+    /// round exactly once.
+    fn hw_still(&mut self, wr: usize) -> bool {
+        let same = wr == self.hw_wr;
+        self.hw_wr = wr;
+        if same && self.quiet.is_some() {
+            crate::clock::delay_us(1);
+            return self.raw_wr() == wr;
+        }
+        same
+    }
+
     /// Hardware-trigger acquisition in flight: arm after the pre-trigger part,
     /// then wait for TIM2 to gate TIM1 off (Done) or for the Auto timeout.
     fn hw_poll(&mut self, now: u64) -> Option<Frame<'static>> {
@@ -2140,7 +2280,20 @@ impl Scope {
             self.halt();
             return None;
         };
-        let st = self.hw.status();
+        // The timers are left alone while the DMA writes (hwtrig `status`): a
+        // record that ended stands still. Before that only the deadline of a
+        // whole record needs to know whether the edge came.
+        let need = HEAD_HW + TAIL + if self.stop_req { self.screen } else { self.rec };
+        let due = now >= self.deadline && (wrapped || wr >= need);
+        let st = if !self.hw.is_armed() || self.hw_still(wr) {
+            self.hw.status()
+        } else if !due {
+            return None;
+        } else if self.hw.fired() {
+            Status::Fired
+        } else {
+            Status::Armed
+        };
         // Health: nothing written 100 ms after the start means the TIM1 gate
         // is stuck: give up on the comparator for good (a hardware fault, not
         // a signal condition; DBG:HWTRIG:ENABLE 1 retries), the software
@@ -2154,7 +2307,7 @@ impl Scope {
         match st {
             Status::Off => None,
             Status::Prepared => {
-                if wrapped || wr >= hwtrig::pre_for(self.rec_split().0, WIN) {
+                if wrapped || wr >= hwtrig::pre_for(self.rec_split().0, WIN) + rg().head {
                     self.hw.arm();
                 }
                 None
@@ -2170,8 +2323,7 @@ impl Scope {
                 // post part still running (Fired), the trigger kept if a
                 // screen around it is in. Else the timeout waits for a whole
                 // record (`rec` samples, as a triggered one).
-                let need = if self.stop_req { self.screen } else { self.rec };
-                if (st != Status::Armed && !self.stop_req) || now < self.deadline || !(wrapped || wr >= need) {
+                if (st != Status::Armed && !self.stop_req) || !due {
                     return None;
                 }
                 // Re-read after the stop: the DMA was still running above.
@@ -2181,7 +2333,7 @@ impl Scope {
                     self.stored_valid = false;
                     return None;
                 }
-                self.snapshot_mark(off, len, len - self.screen / 2, None, false, HEAD_HW);
+                self.snapshot_mark(off, len, len - self.screen / 2, None, false);
                 let data = self.rec_view();
                 let found = if len - post > pre { self.find_trigger(data.sub(pre, len - post)).map(|i| i + pre) } else { None };
                 if found.is_some() && st == Status::Armed {
@@ -2217,7 +2369,7 @@ impl Scope {
                 let th = len - post_n;
                 let lo = th.saturating_sub(WIN / 2).max(pre);
                 let hi = (th + WIN / 2).min(len - post);
-                self.snapshot_mark(off, len, th, None, false, HEAD_HW);
+                self.snapshot_mark(off, len, th, None, false);
                 let data = self.rec_view();
                 // The crossing nearest the estimate: at slow rates the window
                 // spans several periods, and the first crossing in it was a
@@ -2499,6 +2651,7 @@ impl Scope {
         if !self.powered || now < self.relay_until {
             return None;
         }
+        self.requiet();
         if !self.busy {
             if self.hold_restart {
                 return None;
@@ -2509,6 +2662,7 @@ impl Scope {
             self.start();
             rg().t = now;
             self.hw_t0 = now;
+            self.hw_wr = usize::MAX;
             self.st_poll = now;
             if self.deadline == 0 {
                 // Auto: untriggered frame after the stock timeout. A STOP's
@@ -2600,7 +2754,7 @@ impl Scope {
         if self.st_found.is_none() {
             // Oldest crossing whose pre-trigger part survives until the stop
             // (64 samples of margin for the stop itself).
-            let floor = (wr + pre as u64 + 64).saturating_sub(cap as u64).max(self.rec_split().0 as u64);
+            let floor = (wr + pre as u64 + 64).saturating_sub(cap as u64).max((self.rec_split().0 + rg().head) as u64);
             if self.st_scan < floor {
                 self.st_scan = floor;
                 self.st_idx = (floor % cap as u64) as usize;
@@ -2661,7 +2815,7 @@ impl Scope {
             }
         }
         let Some(t) = self.st_found else {
-            if self.untrig_ok() && now >= self.deadline && wr >= self.screen as u64 {
+            if self.untrig_ok() && now >= self.deadline && wr >= (self.screen + rg().head) as u64 {
                 return self.stream_emit(now, None);
             }
             return None;
@@ -2725,7 +2879,7 @@ impl Scope {
             None => len - self.screen,
         };
         let trig = t.map(|_| start + pre);
-        self.snapshot_mark(off, len, start + self.screen / 2, trig, false, 0);
+        self.snapshot_mark(off, len, start + self.screen / 2, trig, false);
         self.emit(start, trig)
     }
 
@@ -3309,7 +3463,7 @@ impl Scope {
             None => len - self.screen,
         };
         let trig = t.map(|_| start + pre);
-        self.snapshot_mark(off, len, start + self.screen / 2, trig, false, 0);
+        self.snapshot_mark(off, len, start + self.screen / 2, trig, false);
         wv().shown = Some((base + (start + self.screen / 2) as u64, t));
         wv().last_emit = now;
         self.deadline = now + self.auto_timeout();
@@ -3433,15 +3587,15 @@ impl Scope {
         }
         let (off, len, base) = self.wave_linear();
         if was_rolling {
-            self.snapshot_mark(off, len, len.saturating_sub(1), None, true, 0);
+            self.snapshot_mark(off, len, len.saturating_sub(1), None, true);
             return true;
         }
         match wv().shown {
             Some((c, t)) if c >= base && c < base + len as u64 => {
                 let trig = t.filter(|&t| t >= base && t < base + len as u64).map(|t| (t - base) as usize);
-                self.snapshot_mark(off, len, (c - base) as usize, trig, false, 0);
+                self.snapshot_mark(off, len, (c - base) as usize, trig, false);
             }
-            _ => self.snapshot_mark(off, len, len.saturating_sub(self.screen / 2), None, false, 0),
+            _ => self.snapshot_mark(off, len, len.saturating_sub(self.screen / 2), None, false),
         }
         true
     }

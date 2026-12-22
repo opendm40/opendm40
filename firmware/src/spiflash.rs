@@ -225,6 +225,8 @@ pub struct SpiFlash {
     failed: bool,
 }
 
+#[inline(never)] // region A2 (link-native.x)
+#[cfg_attr(target_os = "none", link_section = ".text.a2.af_pin")]
 fn af_pin(port: u32, pin: u32) {
     unsafe {
         modify32(port + AFRL, 0xF << (4 * pin), 5 << (4 * pin));
@@ -239,6 +241,14 @@ fn af_pin(port: u32, pin: u32) {
 fn cs(active: bool) {
     let bit = if active { 1 << (CS + 16) } else { 1 << CS };
     unsafe { w32(GPIOE + BOP, bit) };
+}
+
+/// Chip select on, counted: a fast scope record in flight is spoiled
+/// (scope.rs `requiet`).
+#[inline(never)]
+fn select() {
+    crate::hy3131::count_exchange();
+    cs(true);
 }
 
 #[inline(always)]
@@ -277,7 +287,7 @@ fn cmd_addr(cmd: u8, addr: u32) {
 }
 
 fn read(addr: u32, buf: &mut [u8]) {
-    cs(true);
+    select();
     cmd_addr(CMD_READ, addr);
     for b in buf.iter_mut() {
         *b = xfer(0xFF);
@@ -359,7 +369,7 @@ impl SpiFlash {
             }
         }
 
-        cs(true);
+        select();
         xfer(CMD_JEDEC_ID);
         let id = (xfer(0xFF) as u32) << 16 | (xfer(0xFF) as u32) << 8 | xfer(0xFF) as u32;
         cs(false);
@@ -393,7 +403,7 @@ impl SpiFlash {
         if self.failed {
             return false;
         }
-        cs(true);
+        select();
         xfer(CMD_RDSR1);
         let t0 = cyc();
         let mut n = 0;
@@ -413,7 +423,7 @@ impl SpiFlash {
 
     /// One RDSR: an erase / program is still running (no waiting).
     fn busy() -> bool {
-        cs(true);
+        select();
         xfer(CMD_RDSR1);
         let b = xfer(0xFF) & 1 != 0;
         cs(false);
@@ -423,7 +433,7 @@ impl SpiFlash {
     fn write_enable() {
         let w = &crate::msc::FLASH_WRITES;
         w.store(w.load(core::sync::atomic::Ordering::Relaxed).wrapping_add(1), core::sync::atomic::Ordering::Relaxed);
-        cs(true);
+        select();
         xfer(CMD_WREN);
         cs(false);
     }
@@ -431,7 +441,7 @@ impl SpiFlash {
     /// Start a 4 KiB sector erase (returns at once; BUSY while it runs).
     fn start_erase(addr: u32) {
         Self::write_enable();
-        cs(true);
+        select();
         cmd_addr(CMD_SE4K, addr);
         cs(false);
     }
@@ -439,7 +449,7 @@ impl SpiFlash {
     /// Start a page program (returns once the data is clocked out).
     fn start_program(addr: u32, data: &[u8]) {
         Self::write_enable();
-        cs(true);
+        select();
         cmd_addr(CMD_PP, addr);
         for &b in data {
             xfer(b);
@@ -450,7 +460,7 @@ impl SpiFlash {
     /// `start_program` of one page given as PAGE / 4 little-endian words.
     fn start_program_words(addr: u32, word: impl Fn(usize) -> u32) {
         Self::write_enable();
-        cs(true);
+        select();
         cmd_addr(CMD_PP, addr);
         for j in 0..PAGE / 4 {
             for b in word(j).to_le_bytes() {
@@ -487,7 +497,7 @@ impl crate::fastenc::Nor for SpiFlash {
             // As `start_program`, the data bytes back to back (`tx_burst`);
             // the chunk CRCs check them (no read-back here).
             Self::write_enable();
-            cs(true);
+            select();
             cmd_addr(CMD_PP, addr);
             tx_burst(d);
             cs(false);
@@ -497,7 +507,7 @@ impl crate::fastenc::Nor for SpiFlash {
         // A READ command and `n` bytes back to back, as `program` clocks a
         // page out (the chip only shifts data; nothing is written).
         if !self.failed && addr < self.blocks * SECTOR as u32 {
-            cs(true);
+            select();
             cmd_addr(CMD_READ, addr);
             tx_burst(&[0xFF; 256][..n.min(256)]);
             cs(false);
@@ -509,7 +519,7 @@ impl crate::fastenc::Nor for SpiFlash {
         }
         if big {
             Self::write_enable();
-            cs(true);
+            select();
             cmd_addr(CMD_BE64, addr);
             cs(false);
         } else {

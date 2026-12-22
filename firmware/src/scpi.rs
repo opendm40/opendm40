@@ -1001,6 +1001,9 @@ pub enum Cmd {
     Digitize,
     ChOffs(Option<f32>),
     AcqSrate,
+    /// DBG:ADCPH <0..3>: the scope ADC clock's phase against the reads.
+    #[cfg_attr(not(feature = "dbg-dev"), allow(dead_code))]
+    DbgAdcPh(Option<u32>),
     /// Debug: sample the DAC output pin PA4 with the MCU ADC.
     DiagDac,
     /// Debug: count PB14 (PWM output) rising edges for 2 ms.
@@ -2037,6 +2040,8 @@ fn func_name(mode: u8) -> &'static str {
 }
 
 impl Scpi {
+    #[inline(never)] // start-up only (region C)
+    #[cfg_attr(target_os = "none", link_section = ".cold.scpi_new")]
     pub const fn new() -> Self {
         Scpi { buf: [0; 512], len: 0, errq: [""; ERRQ], errn: 0, asked: NO_FUNC }
     }
@@ -2487,6 +2492,12 @@ impl Scpi {
                         _ => self.err_arg(no_arg, "Illegal parameter value"),
                     }
                 }
+                #[cfg(feature = "dbg-dev")]
+                _ if p0 == b"DBG" && parts.get(1) == Some(&&b"ADCPH"[..]) => match parse_num(arg) {
+                    _ if query => out = Out::Instr(Cmd::DbgAdcPh(None)),
+                    Some(v) if (0.0..=3.0).contains(&v) => out = Out::Instr(Cmd::DbgAdcPh(Some(v as u32))),
+                    _ => self.err_arg(no_arg, "Illegal parameter value"),
+                },
                 #[cfg(feature = "dbg-dev")]
                 _ if p0 == b"DBG" && parts.get(1) == Some(&&b"HWTRIG"[..]) => {
                     let c = match (parts.get(2).copied(), parts.get(3).copied(), query) {

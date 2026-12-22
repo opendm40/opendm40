@@ -484,7 +484,6 @@ SECTIONS
         *(.text.*8opendm403app9app_power7gain_of*);
         *(.text.*8opendm406hy31317out_pin*);
         *(.text.*8opendm408spiflash9block_crc*);
-        *(.text.*8opendm408spiflash6af_pin*);
         *(.text.*8opendm405touch7rise_ns*);
         *(.text.*8opendm405touch6od_pin*);
         /* ... and the read-only data only region C code reads: ui.rs
