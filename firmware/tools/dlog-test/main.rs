@@ -517,9 +517,8 @@ fn scope_csv_volts(codes: &[u16], text: &[u8]) -> Option<Vec<f32>> {
 ///    times scope.rs gives the record), and every TB rate drops each
 ///    sample read in the first 150 ns (the device's stale span, 0..2 at 50
 ///    and 25 MS/s, 0..1 at 12.5 MS/s) with room to spare.
-///  * Comparator ring before its wrap: the first k codes take code k's
-///    value (scope_hold_head): rows 0..k carry row k's volts.
-/// In both: the record's min / max are the signal's, and no row-to-row
+///  * Ring records leave the start out (scope.rs Ring::head).
+/// The record's min / max are the signal's, and no row-to-row
 /// step is larger than the signal's own.
 fn scope_head_test() -> u32 {
     let mut fails = 0;
@@ -531,18 +530,17 @@ fn scope_head_test() -> u32 {
     let code = |i: usize| ((0.48 + 0.2 * (w * i as f64 - 1.4).sin()) as f32 - a) / b + 0.5;
     let clean: Vec<u16> = (0..n + 64).map(|i| code(i) as u16).collect();
     const STALE: u16 = 701; // +1.85 V: the stale level the device CSV had
-    let check = |what: &str, y: &[u16], want: &[u16], held: usize| -> u32 {
+    let check = |what: &str, y: &[u16], want: &[u16]| -> u32 {
         let Some(rows) = scope_csv_volts(y, text) else {
             println!("FAIL scope head {what}: no CSV");
             return 1;
         };
         let step = (1..rows.len()).map(|i| (rows[i] - rows[i - 1]).abs()).fold(0.0f32, f32::max);
         let ok = rows.len() == n
-            && y[held..] == want[held..]
-            && (0..held).all(|i| rows[i] == rows[held] && y[i] == want[held])
+            && y == want
             && !y.contains(&STALE)
-            && y.iter().min() == want[held..].iter().min()
-            && y.iter().max() == want[held..].iter().max()
+            && y.iter().min() == want.iter().min()
+            && y.iter().max() == want.iter().max()
             && step < 4.0 * b;
         if ok {
             println!("scope head {what}: row 0 {:+.4} V, max step {:.4} V  ok", rows[0], step);
@@ -566,21 +564,8 @@ fn scope_head_test() -> u32 {
             // DMA order: the stale reads, then TIM1 periods stale.. as the signal.
             let raw: Vec<u16> = (0..n + k).map(|j| if j < stale { STALE } else { clean[j] }).collect();
             let rec = &raw[k..k + n];
-            fails += check(&format!("linear fs {fs} stale {stale} (drops {k})"), rec, &clean[k..k + n], 0);
+            fails += check(&format!("linear fs {fs} stale {stale} (drops {k})"), rec, &clean[k..k + n]);
         }
-    }
-    for stale in 1..=3usize {
-        let mut y: Vec<u16> = clean[..n].to_vec();
-        y[..stale].fill(STALE);
-        scope_hold_head(&mut y, stale);
-        fails += check(&format!("ring hold {stale}"), &y, &clean[..n], stale);
-    }
-    // A record too short to hold anything stays as it is.
-    let mut r = [7u16, 9];
-    scope_hold_head(&mut r, 2);
-    if r != [7, 9] {
-        println!("FAIL scope head: a 2-sample record changed");
-        fails += 1;
     }
     fails
 }

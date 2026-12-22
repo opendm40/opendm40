@@ -2040,6 +2040,8 @@ fn func_name(mode: u8) -> &'static str {
 }
 
 impl Scpi {
+    #[inline(never)] // start-up only (region C)
+    #[cfg_attr(target_os = "none", link_section = ".cold.scpi_new")]
     pub const fn new() -> Self {
         Scpi { buf: [0; 512], len: 0, errq: [""; ERRQ], errn: 0, asked: NO_FUNC }
     }
