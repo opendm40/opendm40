@@ -1835,7 +1835,7 @@ impl Scope {
             w32(TIM1 + 0x1C, 6 << 12);
             w32(TIM1 + 0x20, 1 << 12);
             w32(TIM1 + 0x44, 1 << 15);
-            w32(TIM1 + 0x0C, 1 << 12);
+            w32(TIM1 + 0x0C, 0);
             w32(TIM1 + 0x14, 1);
             w32(TIM8 + 0x0C, 0);
             w32(S4 + 0x08, GPIOB_IDR);
@@ -1913,6 +1913,10 @@ impl Scope {
                 w32(TIM8, 0); // a stale edge: wait for the real one
                 w32(TIM8 + 0x24, ph);
             }
+            // The requests on only now, the DMA waiting: one left from the
+            // last record would be a sample before the first.
+            w32(TIM1 + 0x10, 0);
+            w32(TIM1 + 0x0C, 1 << 12);
             // The generator's time at the TIM1 start: sample n is taken at
             // CC4 of TIM1 period n + lin_pre, (ccr4 + (n + lin_pre) (arr + 1))
             // (psc + 1) ticks later (both timers on the 200 MHz clock). An interrupt
