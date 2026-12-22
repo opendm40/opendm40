@@ -109,6 +109,15 @@ const _: () = assert!(PCAP * 10 / 8 <= RB && CAP % 4 == 0);
 /// the record grew).
 pub const INRUSH_LEN: usize = 26 * 1024;
 const _: () = assert!(INRUSH_LEN <= CAP);
+/// Records from this rate up are taken without a HY3131 exchange: its SPI2 and
+/// GPIO accesses, back to back, hold up the DMA's reads of the ADC (over the
+/// AHB1 bus they share, inferred), and the record has samples read late (the neighbouring
+/// conversion) or, at 50 MS/s, lost. Device 2026-12-22, 5 MS/s: one register
+/// read in a loop spoiled every record, 0 of 400 M samples wrong with the CPU
+/// off the bus. The whole CAP takes 18 ms at the lowest of these rates.
+const DMM_QUIET_FS: u32 = 2_500_000;
+const DMM_WAIT_MS: u64 = 20;
+const DMM_WAIT_POST_MS: u64 = 40;
 /// Linear record length at sample rate `fs`: the whole CAP, but no longer
 /// in time than max(26 K samples, 0.1 s), so a slow timebase's pulse / runt
 /// frame (one complete linear record each) does not wait longer than
@@ -272,6 +281,16 @@ fn hw_row(fs: u32) -> (u32, u32, u32, u32) {
 /// second stream latched the port for the first: about 1 % at 5 .. 25 MS/s.
 /// DBG:ADCPH sets it.
 static ADC_PH: AtomicU32 = AtomicU32::new(1);
+/// Below `DMM_QUIET_FS` the ADC clock stands still for the first `ADC_HOLD`
+/// ticks of every TIM1 period, the read at `ADC_HOLD_RD`: records there are
+/// too long to keep the DMM's exchanges out, so the port holds the conversion
+/// while a read waits for the bus. The clock rests high (low = sleep,
+/// datasheet). Not a slower clock instead: the input bias current follows the
+/// clock (5 MHz: 5.5 codes of offset, device 2026-12-22).
+const ADC_HOLD: u32 = 40;
+const ADC_HOLD_RD: u32 = 16;
+/// First samples of a stream record read before the ADC is awake (400 ns).
+const HEAD_STREAM: usize = 2;
 /// Records whose TIM8 the TRGO did not start (started by software then).
 static ADC_SW: AtomicU32 = AtomicU32::new(0);
 
@@ -685,6 +704,13 @@ pub struct Scope {
     pub hw: HwTrig,
     hw_mode: bool,
     hw_t0: u64,
+    /// The ring position at the last `hw_poll` (`hw_still`).
+    hw_wr: usize,
+    /// hy3131::exchanges at the record's start; None: a record no exchange
+    /// disturbs noticeably (`DMM_QUIET_FS`).
+    quiet: Option<u32>,
+    /// Since when the SPI flash work waits for the record (`flash_hold`).
+    flash_t: u64,
     /// Trigger level and the runt's second level in volts (wave: SI) at
     /// the probe tip: what a scale change keeps (owner 2026-10-25: a V/div
     /// / probe / position change kept the row, so the level in volts
@@ -1141,6 +1167,9 @@ impl Scope {
             hw: HwTrig::new(),
             hw_mode: false,
             hw_t0: 0,
+            hw_wr: usize::MAX,
+            quiet: None,
+            flash_t: 0,
             trig_v: f32::NAN,
             runt_v: f32::NAN,
             stored_pos: 0,
@@ -2004,10 +2033,50 @@ impl Scope {
         Some((start, trig))
     }
 
+    /// The record in flight must not see a HY3131 exchange, and has not.
+    fn quiet_rec(&self) -> bool {
+        self.busy && self.quiet == Some(crate::hy3131::exchanges())
+    }
+
+    /// The DMM poll due since `due` waits for the end of the record in
+    /// flight, but no longer than `DMM_WAIT_MS` (its input protection polls
+    /// too), or `DMM_WAIT_POST_MS` with the trigger in and only the post
+    /// part missing. A poll that does not wait drops the record (`requiet`).
+    pub fn dmm_wait(&mut self, now: u64, due: u64) -> bool {
+        self.quiet_rec()
+            && (now < due + DMM_WAIT_MS
+                || (now < due + DMM_WAIT_POST_MS && self.hw_mode && self.hw.fired()))
+    }
+
+    /// Asked once per pass: the SPI flash work (settings file, USB disk,
+    /// screenshot preparation) waits for the end of the record in flight,
+    /// but no longer than `DMM_WAIT_POST_MS`; then it has one pass.
+    pub fn flash_hold(&mut self, now: u64) -> bool {
+        let hold = self.quiet_rec() && now < self.flash_t + DMM_WAIT_POST_MS;
+        if !hold {
+            self.flash_t = now;
+        }
+        hold
+    }
+
+    /// Drop the record in flight when an SPI exchange fell into it (the DMM
+    /// poll or the flash work after its wait, a function change): `acquire` starts a new
+    /// one, the Auto deadline runs on.
+    pub fn requiet(&mut self) {
+        if self.busy && self.quiet.is_some() && !self.quiet_rec() {
+            self.halt();
+            self.quiet = None;
+        }
+    }
+
     fn start(&mut self) {
         let fs = tb_fs(self.s.tb);
         let fast = fs == FAST_FS;
-        let (psc, arr, ccr4, step) = hw_row(fs);
+        let (psc, arr, mut ccr4, step) = hw_row(fs);
+        let hold = fs < DMM_QUIET_FS;
+        if hold {
+            ccr4 = (ADC_HOLD_RD / (psc + 1)).max(1);
+        }
         // Slow rates: the DMA fills the staging ring, the polls pack it.
         let pk = fs <= PK_FS;
         *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false, fast, lost: false };
@@ -2115,6 +2184,7 @@ impl Scope {
                 self.hw.prepare(psc, arr, self.hw_post() as u32 >> fast as u32, code, self.s.rising);
             }
             self.hw_mode = hw;
+            self.quiet = (fs >= DMM_QUIET_FS && !self.rolling && !stream).then(crate::hy3131::exchanges);
             self.rec_base = 0;
             // TIM1's OC2REF (TRGO) starts TIM8: the same phase of the ADC
             // clock at the reads (CC4) in every record and at every rate, a
@@ -2127,7 +2197,13 @@ impl Scope {
             };
             // (Fast: CC2 is stream 2's request, up as the second begins.)
             if !fast {
-                let (ccr2, oc2m) = if arr == 3 { (2, 6 << 12) } else { (4, 7 << 12) };
+                let (ccr2, oc2m) = if arr == 3 {
+                    (2, 6 << 12)
+                } else if hold {
+                    ((ADC_HOLD / (psc + 1)).max(2), 7 << 12)
+                } else {
+                    (4, 7 << 12)
+                };
                 w32(TIM1 + 0x38, ccr2);
                 w32(TIM1 + 0x18, oc2m);
             }
@@ -2135,10 +2211,16 @@ impl Scope {
             w32(TIM8 + 0x14, 1);
             w32(TIM8 + 0x24, ph);
             w32(TIM8 + 0x10, 0);
-            w32(TIM8 + 0x08, 6); // trigger mode, ITR0 = TIM1
+            // Trigger mode, ITR0 = TIM1; `hold`: gated, OC2REF low = stopped.
+            // A gate open for a whole number of ADC clocks: the count rests
+            // at 0 (output high) in every period.
+            w32(TIM8 + 0x08, if hold { 5 } else { 6 });
             r32(TIM8 + 0x08);
             r32(TIM8 + 0x08);
-            if r32(TIM8) & 1 != 0 {
+            if hold {
+                w32(TIM8, 1);
+                w32(TIM8 + 0x24, 0);
+            } else if r32(TIM8) & 1 != 0 {
                 w32(TIM8, 0); // a stale edge: wait for the real one
                 w32(TIM8 + 0x24, ph);
             }
@@ -2397,6 +2479,19 @@ impl Scope {
         (off, n)
     }
 
+    /// The ring position has not moved since the last poll. At the fast rates
+    /// it is read again 1 us (over two samples) later: the ring may have gone
+    /// round exactly once.
+    fn hw_still(&mut self, wr: usize) -> bool {
+        let same = wr == self.hw_wr;
+        self.hw_wr = wr;
+        if same && self.quiet.is_some() {
+            crate::clock::delay_us(1);
+            return self.raw_wr() == wr;
+        }
+        same
+    }
+
     /// Hardware-trigger acquisition in flight: arm after the pre-trigger part,
     /// then wait for TIM2 to gate TIM1 off (Done) or for the Auto timeout.
     fn hw_poll(&mut self, now: u64) -> Option<Frame<'static>> {
@@ -2404,7 +2499,20 @@ impl Scope {
             self.halt();
             return None;
         };
-        let st = self.hw.status();
+        // The timers are left alone while the DMA writes (hwtrig `status`): a
+        // record that ended stands still. Before that only the deadline of a
+        // whole record needs to know whether the edge came.
+        let need = if self.stop_req { self.screen } else { self.rec };
+        let due = now >= self.deadline && (wrapped || wr >= need);
+        let st = if !self.hw.is_armed() || self.hw_still(wr) {
+            self.hw.status()
+        } else if !due {
+            return None;
+        } else if self.hw.fired() {
+            Status::Fired
+        } else {
+            Status::Armed
+        };
         // Health: nothing written 100 ms after the start means the TIM1 gate
         // is stuck: give up on the comparator for good (a hardware fault, not
         // a signal condition; DBG:HWTRIG:ENABLE 1 retries), the software
@@ -2434,8 +2542,7 @@ impl Scope {
                 // post part still running (Fired), the trigger kept if a
                 // screen around it is in. Else the timeout waits for a whole
                 // record (`rec` samples, as a triggered one).
-                let need = if self.stop_req { self.screen } else { self.rec };
-                if (st != Status::Armed && !self.stop_req) || now < self.deadline || !(wrapped || wr >= need) {
+                if (st != Status::Armed && !self.stop_req) || !due {
                     return None;
                 }
                 // Re-read after the stop: the DMA was still running above.
@@ -2763,6 +2870,7 @@ impl Scope {
         if !self.powered || now < self.relay_until {
             return None;
         }
+        self.requiet();
         if !self.busy {
             if self.hold_restart {
                 return None;
@@ -2773,6 +2881,7 @@ impl Scope {
             self.start();
             rg().t = now;
             self.hw_t0 = now;
+            self.hw_wr = usize::MAX;
             self.st_poll = now;
             if self.deadline == 0 {
                 // Auto: untriggered frame after the stock timeout. A STOP's
@@ -2989,7 +3098,7 @@ impl Scope {
             None => len - self.screen,
         };
         let trig = t.map(|_| start + pre);
-        self.snapshot_mark(off, len, start + self.screen / 2, trig, false, 0);
+        self.snapshot_mark(off, len, start + self.screen / 2, trig, false, if base == 0 { HEAD_STREAM } else { 0 });
         self.emit(start, trig)
     }
 
