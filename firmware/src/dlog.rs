@@ -883,19 +883,6 @@ pub const fn scope_stale_head(fs: u32) -> usize {
     1 + ((fs as u64 * 4 + 9_999_999) / 10_000_000) as usize
 }
 
-/// The front of a ring record (comparator path) before its first wrap: its
-/// first `k` codes are stale (device 2026-11-01 at 12.5 MS/s: 2, read up to
-/// 100 codes off their neighbours). They take code `k`'s value, so row 0 of
-/// a CSV / WAV:DATA? does not show a level the signal never had (and an
-/// edge search from sample 0 does not see one). Indices stay as they were.
-#[inline]
-pub fn scope_hold_head(rec: &mut [u16], k: usize) {
-    if rec.len() > k {
-        let v = rec[k];
-        rec[..k].fill(v);
-    }
-}
-
 /// The scope record file header (header text = the CSV's, column line
 /// included) into `out`; returns its length (FHDR + text + SCOPE_PAR).
 pub fn scope_header(text: &[u8], a: f32, b: f32, dt: f32, t0: u32, n: u32, out: &mut [u8]) -> usize {

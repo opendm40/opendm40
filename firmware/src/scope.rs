@@ -125,12 +125,12 @@ const DMM_WAIT_POST_MS: u64 = 40;
 fn lin_len(fs: u32) -> usize {
     (fs as usize / 10).clamp(INRUSH_LEN, CAP)
 }
-/// Stale samples held at the front of a comparator ring record
-/// (dlog::scope_hold_head; device 2026-11-01 at 12.5 MS/s, also after the
-/// ring wrapped: why there, unknown). The linear records discard theirs
-/// instead (PRE); the stream path (fs <= STREAM_FS: sample 0 read 400 ns
-/// or more after the start) showed none.
+/// First samples of a comparator ring, read before the ADC's output is valid
+/// (dlog::scope_stale_head): not part of a record (`Ring::head`). The linear
+/// records discard theirs in DMA.pre.
 const HEAD_HW: usize = 8;
+/// Newest samples dropped when the CPU stops a running record (`Ring::tail`).
+const TAIL: usize = 8;
 /// Slots in front of the record for the samples a linear record discards
 /// (dlog::scope_stale_head, at most 21 at 50 MS/s): the DMA starts at
 /// pre[PRE - k], so the record's sample 0 lands at buf[0].
@@ -313,10 +313,17 @@ struct Ring {
     fast: bool,
     /// `fast_lost`: not a record.
     lost: bool,
+    /// Newest raw samples to drop: `halt` stopped a record at
+    /// DMM_QUIET_FS or faster while the DMA wrote it: `halt`'s own register
+    /// accesses hold the last reads up.
+    tail: usize,
+    /// First samples of the acquisition a record leaves out (HEAD_HW,
+    /// HEAD_STREAM; 0: linear and coded records).
+    head: usize,
 }
 
 #[link_section = ".sram_bss"]
-static mut RING: Ring = Ring { pk: false, raw: false, rd: 0, t: 0, off: 0, cap: 0, wrap: false, fast: false, lost: false };
+static mut RING: Ring = Ring { pk: false, raw: false, rd: 0, t: 0, off: 0, cap: 0, wrap: false, tail: 0, head: 0, fast: false, lost: false };
 
 fn rg() -> &'static mut Ring {
     // SAFETY: main loop only, no reference kept across calls.
@@ -1649,6 +1656,8 @@ impl Scope {
         // then the flag: a wrap between the two reads sets the flag, one
         // after them moves the write position back.
         let live = (unsafe { r32(S4) } & 1) != 0;
+        self.hw_wr = self.raw_wr();
+        let moves = !self.hw_still(self.hw_wr);
         let wr0 = self.raw_wr();
         let tc = self.raw_tc();
         unsafe {
@@ -1665,7 +1674,9 @@ impl Scope {
             while r32(S4) & 1 != 0 || r32(S3) & 1 != 0 {}
         }
         if live {
-            rg().wrap = tc || self.raw_wr() < wr0;
+            let wr = self.raw_wr();
+            rg().wrap = tc || wr < wr0;
+            rg().tail = if moves { TAIL } else { 0 };
             if rg().fast && self.hw_mode {
                 self.fast_lost();
             }
@@ -1716,7 +1727,6 @@ impl Scope {
         // Read after the stop: the DMA was still running before it.
         let ndtr = self.raw_left();
         self.stored_valid = false;
-        let head = if was_hw { self.head_hw() } else { 0 };
         let pk = rg().pk;
         let Some((wr, wrapped)) = self.pos(now) else { return true };
         let (off, len) = if rg().lost {
@@ -1731,41 +1741,26 @@ impl Scope {
         } else {
             // Samples written so far, less the discarded front (DMA.pre).
             let n = self.rec + self.lin_pre;
-            (0, (n - ndtr.min(n)).saturating_sub(self.lin_pre))
+            (0, (n - ndtr.min(n)).saturating_sub(self.lin_pre + rg().tail))
         };
         if was_stream && !pk {
             // GEN / CH2: the raw ring's first stored sample, absolute.
             self.rec_base = self.stream_wr(now).unwrap_or(0).saturating_sub(len as u64);
         }
         if was_rolling {
-            self.snapshot_mark(off, len, len.saturating_sub(1), None, true, 0);
+            self.snapshot_mark(off, len, len.saturating_sub(1), None, true);
             return true;
         }
-        self.snapshot_mark(off, len, len.saturating_sub(self.screen / 2), None, false, head);
+        self.snapshot_mark(off, len, len.saturating_sub(self.screen / 2), None, false);
         false
     }
 
     /// Pack a raw record (once), then mark ring slots off .. off + len as
     /// the stored record, captured with the current settings (fs, range).
-    /// `head`: the record's first samples are the acquisition's first
-    /// conversions, stale (HEAD_HW, the comparator ring; held at the next
-    /// one's code before packing, as dlog::scope_hold_head), 0: none (a
-    /// linear record dropped its stale samples in DMA.pre; stream, roll,
-    /// the coded ring at <= PK_FS, wave view).
-    fn snapshot_mark(&mut self, off: usize, len: usize, anchor: usize, trig: Option<usize>, roll: bool, head: usize) {
+    fn snapshot_mark(&mut self, off: usize, len: usize, anchor: usize, trig: Option<usize>, roll: bool) {
         let r = rg();
         if r.raw {
             r.raw = false;
-            if head > 0 && len > head {
-                let cap = self.cap();
-                // SAFETY: main loop, the DMA is stopped (raw ring of cap).
-                unsafe {
-                    let v = *raw_slot(r.fast, (off + head) % cap) & 0x3FF;
-                    for i in 0..head {
-                        *raw_slot(r.fast, (off + i) % cap) = v;
-                    }
-                }
-            }
             let n = ((off + len).min(self.cap()) + 3) & !3;
             if r.fast {
                 pack10::pack_halves(base(), FAST_A, FAST_B, n);
@@ -1827,7 +1822,8 @@ impl Scope {
         if rg().pk {
             return (crate::cring::first() as usize, crate::cring::live() as usize);
         }
-        if wrapped { (wr % self.cap(), self.cap()) } else { (0, wr) }
+        let (off, n) = if wrapped { (wr, self.cap()) } else { (rg().head, wr.saturating_sub(rg().head)) };
+        (off, n.saturating_sub(rg().tail))
     }
 
     /// Coded ring: the staging samples the DMA wrote since the last call
@@ -2007,7 +2003,7 @@ impl Scope {
         // the whole record (rec_split), not of its first screen.
         let lo = self.rec_split().0.min(pre + win);
         // Pack once here (snapshot_mark), then search in the packed record.
-        self.snapshot_mark(0, n, 0, None, false, 0);
+        self.snapshot_mark(0, n, 0, None, false);
         let data = self.rec_view();
         let trig = if self.gen_src() {
             self.gen_next(lo as u64).map(|t| t as usize).filter(|&t| t <= pre + win)
@@ -2079,7 +2075,7 @@ impl Scope {
         }
         // Slow rates: the DMA fills the staging ring, the polls pack it.
         let pk = fs <= PK_FS;
-        *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false, fast, lost: false };
+        *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false, tail: 0, head: 0, fast, lost: false };
         if pk {
             // Coded blocks for the long captures only (Single / DIGitize,
             // roll): the running frames' records fit the packed ring, and
@@ -2183,6 +2179,20 @@ impl Scope {
                 // Fast: a TIM1 period is two samples (hw_post is even).
                 self.hw.prepare(psc, arr, self.hw_post() as u32 >> fast as u32, code, self.s.rising);
             }
+            if !hold && !fast && arr != 3 {
+                // Stream 3 reads the port on every ADC clock into LATCH, for
+                // nothing: with the DMA as busy as at 50 MS/s a CPU access
+                // no longer holds stream 4's reads up (the DMM channel's ISR
+                // did, by up to 3 conversions). Requested 2 ticks from the
+                // phase; at 0 and 1 the two streams meet.
+                w32(TIM8 + 0x0C, 1 << 10);
+                w32(TIM8 + 0x38, (ADC_PH.load(Relaxed) + 2) & 3);
+                w32(S3 + 0x08, GPIOB_IDR);
+                w32(S3 + 0x0C, core::ptr::addr_of!(LATCH) as u32);
+                w32(S3 + 0x04, 2);
+                w32(S3, (7 << 25) | (1 << 13) | (1 << 11) | (1 << 8) | 1);
+            }
+            rg().head = if pk { 0 } else if hw { self.head_hw() } else if stream { HEAD_STREAM } else { 0 };
             self.hw_mode = hw;
             self.quiet = (fs >= DMM_QUIET_FS && !self.rolling && !stream).then(crate::hy3131::exchanges);
             self.rec_base = 0;
@@ -2502,7 +2512,7 @@ impl Scope {
         // The timers are left alone while the DMA writes (hwtrig `status`): a
         // record that ended stands still. Before that only the deadline of a
         // whole record needs to know whether the edge came.
-        let need = if self.stop_req { self.screen } else { self.rec };
+        let need = rg().head + TAIL + if self.stop_req { self.screen } else { self.rec };
         let due = now >= self.deadline && (wrapped || wr >= need);
         let st = if !self.hw.is_armed() || self.hw_still(wr) {
             self.hw.status()
@@ -2526,7 +2536,7 @@ impl Scope {
         match st {
             Status::Off => None,
             Status::Prepared => {
-                if wrapped || wr >= hwtrig::pre_for(self.rec_split().0, WIN) {
+                if wrapped || wr >= hwtrig::pre_for(self.rec_split().0, WIN) + rg().head {
                     self.hw.arm();
                 }
                 None
@@ -2552,7 +2562,7 @@ impl Scope {
                     self.stored_valid = false;
                     return None;
                 }
-                self.snapshot_mark(off, len, len - self.screen / 2, None, false, self.head_hw());
+                self.snapshot_mark(off, len, len - self.screen / 2, None, false);
                 let data = self.rec_view();
                 let found = if len - post > pre { self.find_trigger(data.sub(pre, len - post)).map(|i| i + pre) } else { None };
                 if found.is_some() && st == Status::Armed {
@@ -2588,7 +2598,7 @@ impl Scope {
                 let th = len - post_n;
                 let lo = th.saturating_sub(WIN / 2).max(pre);
                 let hi = (th + WIN / 2).min(len - post);
-                self.snapshot_mark(off, len, th, None, false, self.head_hw());
+                self.snapshot_mark(off, len, th, None, false);
                 let data = self.rec_view();
                 // The crossing nearest the estimate: at slow rates the window
                 // spans several periods, and the first crossing in it was a
@@ -2973,7 +2983,7 @@ impl Scope {
         if self.st_found.is_none() {
             // Oldest crossing whose pre-trigger part survives until the stop
             // (64 samples of margin for the stop itself).
-            let floor = (wr + pre as u64 + 64).saturating_sub(cap as u64).max(self.rec_split().0 as u64);
+            let floor = (wr + pre as u64 + 64).saturating_sub(cap as u64).max((self.rec_split().0 + rg().head) as u64);
             if self.st_scan < floor {
                 self.st_scan = floor;
                 self.st_idx = (floor % cap as u64) as usize;
@@ -3034,7 +3044,7 @@ impl Scope {
             }
         }
         let Some(t) = self.st_found else {
-            if self.untrig_ok() && now >= self.deadline && wr >= self.screen as u64 {
+            if self.untrig_ok() && now >= self.deadline && wr >= (self.screen + rg().head) as u64 {
                 return self.stream_emit(now, None);
             }
             return None;
@@ -3098,7 +3108,7 @@ impl Scope {
             None => len - self.screen,
         };
         let trig = t.map(|_| start + pre);
-        self.snapshot_mark(off, len, start + self.screen / 2, trig, false, if base == 0 { HEAD_STREAM } else { 0 });
+        self.snapshot_mark(off, len, start + self.screen / 2, trig, false);
         self.emit(start, trig)
     }
 
@@ -3681,7 +3691,7 @@ impl Scope {
             None => len - self.screen,
         };
         let trig = t.map(|_| start + pre);
-        self.snapshot_mark(off, len, start + self.screen / 2, trig, false, 0);
+        self.snapshot_mark(off, len, start + self.screen / 2, trig, false);
         wv().shown = Some((base + (start + self.screen / 2) as u64, t));
         wv().last_emit = now;
         self.deadline = now + self.auto_timeout();
@@ -3805,15 +3815,15 @@ impl Scope {
         }
         let (off, len, base) = self.wave_linear();
         if was_rolling {
-            self.snapshot_mark(off, len, len.saturating_sub(1), None, true, 0);
+            self.snapshot_mark(off, len, len.saturating_sub(1), None, true);
             return true;
         }
         match wv().shown {
             Some((c, t)) if c >= base && c < base + len as u64 => {
                 let trig = t.filter(|&t| t >= base && t < base + len as u64).map(|t| (t - base) as usize);
-                self.snapshot_mark(off, len, (c - base) as usize, trig, false, 0);
+                self.snapshot_mark(off, len, (c - base) as usize, trig, false);
             }
-            _ => self.snapshot_mark(off, len, len.saturating_sub(self.screen / 2), None, false, 0),
+            _ => self.snapshot_mark(off, len, len.saturating_sub(self.screen / 2), None, false),
         }
         true
     }
