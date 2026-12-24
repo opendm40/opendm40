@@ -220,7 +220,7 @@ impl App {
             }
         }
         self.ch2.on = on;
-        self.scope.ch2_on = on;
+        self.scope.set_ch2(on, self.view == View::Scope);
         if !on {
             crate::scope_ui::graph().c2 = [crate::scope_ui::EMPTY; crate::scope_ui::NCOL];
         }
@@ -368,14 +368,14 @@ impl App {
         // The frame's first sample; the columns' offsets from it in f32
         // (a frame spans < 2^31 cycles: ~1 us error at most).
         let t0 = t0.wrapping_add((off as f64 * step as f64) as u64 as u32);
-        let kn = (n - 1) as f32 / (scope::COLS - 1) as f32;
+        let kn = n as f32 / scope::COLS as f32;
         for i in 0..scope::COLS {
             let (a, b) = if n >= scope::COLS {
                 ((i * n / scope::COLS) as f32, ((i + 1) * n / scope::COLS).max(i * n / scope::COLS + 1) as f32)
             } else {
-                (i as f32 * kn, (i as f32 + 1.0) * kn)
+                (i as f32 * kn + f.shift, (i as f32 + 1.0) * kn + f.shift)
             };
-            put(i, t0.wrapping_add((a * step) as u32), ((b - a) * step).max(1.0));
+            put(i, t0.wrapping_add((a * step) as i32 as u32), ((b - a) * step).max(1.0));
         }
     }
 }

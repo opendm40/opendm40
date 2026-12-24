@@ -562,6 +562,7 @@ and `MEASure:POWer?` then give the real power P in W.
 | `GENerator:DISPlay[?]` | `ON` or `OFF` (`1` / `0`): the GEN trace (the generator's output) on the scope page | `1` or `0` | both |
 | `GENerator:SCALe[?]` | V/div of the GEN trace, 0.001 .. 10000 (1-2-5 steps); CHANnel1's V/div until it is set | `+1.000000E+00` | both |
 | `ACQuire:SRATe?` | | Sample rate, S/s: `+5.000000E+07`; stopped, the stored record's, also after a zoom (1 / the record preamble's xinc; the screen preamble's xinc follows the shown timebase) | both |
+| `ACQuire:FAST[?]` | `ON` or `OFF` (`1` / `0`): 100 MS/s in place of 50 at 10 .. 50 ns/div (**MF > Display > MS/s**; above the ADC's rated clock; 50 while CH2 is drawn on the oscilloscope page); kept with the settings | `1` or `0` | both |
 | `SCOPe:MEASure:VPP?` | | Peak-to-peak, V | both |
 | `SCOPe:MEASure:VAVG?` | | Mean, V | both |
 | `SCOPe:MEASure:VRMS?` | | RMS, V | both |
@@ -583,7 +584,8 @@ and `MEASure:POWer?` then give the real power P in W.
 - Setting `CHANnel1:SCALe` or `CHANnel1:COUPling` closes the Wave view (the
   multimeter-input scope); timebase, trigger, the queries and the waveform
   commands work on it.
-- `WAVeform:POINts`: `SCReen` 400 points across the screen's 10 divisions (mean of each; in
+- `WAVeform:POINts`: `SCReen` 400 points across the screen's 10 divisions (mean of each; up to
+  500 ns/div the drawn sin(x)/x curve; in
   roll mode the middle of each column's min and max, 0 before data),
   `MAXimum` the whole acquisition record, `<n>` the record thinned to at
   most n points.
@@ -928,6 +930,7 @@ Only in the developer image (`./build.sh --dev`, [firmware/README.md](../../firm
 | `DBG:HWTRIG:CAL?` | | Calibration result or the error name | USB |
 | `DBG:HWTRIG:STAT?` | | `<hits>,<misses>,<last>,<min>,<max>,<mean>` | USB |
 | `DBG:HWTRIG:STAT:RESET` | | Clears the statistics. | USB |
+| `DBG:ADCPH[?]` | 0 .. 3 (100 MS/s: 0, 1): the scope ADC clock's phase against the reads, ticks of 5 ns, for the next records, set apart for 100 MS/s and the other rates (not kept) | `1,0,0`: the phase; records whose ADC clock the timer trigger did not start (their phase is unknown); 100 MS/s records dropped after a lost sample | USB |
 | `DBG:GENTRIG:LAG[?]` | ns the generator's output reaches CH1 later than its timers say (GEN trigger and trace; not kept) | `+1.850000E+02` (37 ticks of 5 ns) | USB |
 | `DBG:GENTRIG:STAT?` | | `<readings>,<failed>,<last window>,<failed window>,<underruns>`: the generator phase readings for the GEN trigger and trace (failed = no consistent reading; the windows in CPU cycles: the last reading's, the narrowest try of the last failure); underruns = DAC DMA underruns cleared since start-up | USB |
 | `DBG:CH2:LAG[?]` | us the DMM CH2's conversion is older than its stamp (CH2 against CH1; not kept) | `+0.000000E+00` | USB |

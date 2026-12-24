@@ -226,6 +226,10 @@ fn set_commands() {
     check(matches!(s.handle(b"GEN:SCAL 0.5", 1), Out::Instr(Cmd::GenScale(Some(v))) if v == 0.5), "GEN:SCAL 0.5");
     check(matches!(s.handle(b"GENerator:SCALe 200mV", 1), Out::Instr(Cmd::GenScale(Some(v))) if (v - 0.2).abs() < 1e-6), "GENerator:SCALe 200mV");
     check(matches!(s.handle(b"GEN:SCAL?", 1), Out::Instr(Cmd::GenScale(None))), "GEN:SCAL?");
+    check(matches!(s.handle(b"ACQ:FAST ON", 1), Out::Instr(Cmd::AcqFast(Some(true)))), "ACQ:FAST ON");
+    check(matches!(s.handle(b"ACQuire:FAST 0", 1), Out::Instr(Cmd::AcqFast(Some(false)))), "ACQuire:FAST 0");
+    check(matches!(s.handle(b"ACQ:FAST?", 1), Out::Instr(Cmd::AcqFast(None))), "ACQ:FAST?");
+    check(matches!(s.handle(b"ACQ:SRAT?", 1), Out::Instr(Cmd::AcqSrate)), "ACQ:SRAT?");
     check(matches!(s.handle(b"GEN:DISP ON", 1), Out::Instr(Cmd::GenDisp(Some(true)))), "GEN:DISP ON");
     check(matches!(s.handle(b"GEN:DISP 0", 1), Out::Instr(Cmd::GenDisp(Some(false)))), "GEN:DISP 0");
     check(matches!(s.handle(b"GEN:DISP?", 1), Out::Instr(Cmd::GenDisp(None))), "GEN:DISP?");
@@ -286,6 +290,8 @@ fn set_commands() {
         ("CHAN1:COUP GND", "-224"),
         ("CHAN1:OFFS x", "-224"),
         ("CHAN1:DISP ON", "-113"),
+        ("ACQ:FAST MAYBE", "-224"),
+        ("ACQ:FAST", "-109"),
         ("TRIG:SLOP UP", "-224"),
         ("TRIG:SWE NEVER", "-224"),
         ("TRIG:SOUR CHAN3", "-224"),

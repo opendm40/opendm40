@@ -378,7 +378,7 @@ lightning from 100 V). opendm40 adds:
 | Cursors | Through the Measure tab | One tap on **CUR** |
 | FFT readouts | No scale | [Scale, centre frequency and peak readout](#fft) |
 | FFT windows | — | Also Flat-top |
-| Capture length | 65 520 samples | From 100 ms/div 65 520 or more, up to 262 144 (what the signal allows); 44 032 faster |
+| Capture length | 65 520 samples | From 100 ms/div 65 520 or more, up to 262 144 (what the signal allows); 44 032 faster, 39 104 at 100 MS/s |
 | Serial decoding | — | [UART and DALI](#protocol-decoder) under the trace |
 
 ![The touchable top bar](img/new-scope-topbar.png)
@@ -1318,7 +1318,8 @@ To open it: main menu, **Oscilloscope**, or swipe from the combined view.
 
 ### Timebase
 
-- Range: 100 ns/div to 50 s/div. Up to 50 MS/s.
+- Range: 10 ns/div to 50 s/div. 100 MS/s up to 50 ns/div, then 50 MS/s and less (50 only:
+  [**MF > Display**](#display-settings)).
 - **Tap a corner** of the graph: bottom left = slower, bottom right =
   faster. Keep the finger on the corner to repeat. The timebase in the top
   bar flashes on every change.
@@ -1545,9 +1546,9 @@ capture (the trigger point at the trigger position, as **Single**; up to
 the screen's time + 1 s), then stops; press again to stop at once. The
 capture stays in memory (from 100 ms/div a roll capture: at least 65 520
 samples, up to 262 144 for a smooth signal). A triggered capture while
-running holds 44 032 samples up to 5 ms/div and 26 624 from 10 ms/div (one
+running holds 44 032 samples (39 104 at 100 MS/s) up to 5 ms/div and 26 624 from 10 ms/div (one
 triggered in software, with CH2 on or the generator as the source, can be
-shorter); a **Single** capture 44 032, from 100 ms/div 26 624:
+shorter); a **Single** capture as many, from 100 ms/div 26 624:
 
 - change the timebase to zoom in or out of the stored capture (zoom in stops
   at **Max zoom**, 16 samples across the screen);
@@ -1564,6 +1565,9 @@ shorter); a **Single** capture 44 032, from 100 ms/div 26 624:
 
 **MF > Display**: **Roll** on / off; **Persist** OFF, MIN, 1S, INF;
 **Brightness** and **Grid** intensity; **GEN trace** on / off.
+**MS/s** 50 or 100: the sample rate at 10 to 50 ns/div (50 while CH2 is
+drawn). 100 runs the ADC above its rated 50 MS/s; readings can shift by a few
+ADC codes, and a 10 MHz signal reads about 4 % lower.
 
 **GEN trace** (or a tap on the **GEN** title) draws the generator's output
 in cyan (**Color** beside it, a tap: the next one, never CH1's) under CH1, on CH1's position and its own V/div (the **GEN** block's

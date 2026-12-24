@@ -60,6 +60,9 @@ mod meter;
 #[allow(dead_code, static_mut_refs)]
 #[path = "../../src/scope_ch2.rs"]
 mod scope_ch2;
+#[allow(dead_code)]
+#[path = "../../src/sinc.rs"]
+mod sinc;
 #[path = "../../src/scope.rs"]
 mod scope;
 #[path = "../../src/scope_meas.rs"]
@@ -578,7 +581,7 @@ fn zoom_floor_tests(ck: &mut Ck) {
         let fs = sc.sample_rate();
         let f = scope::zoom_floor(scope::TB_MIN, fs);
         let n = scope::ZOOM_MIN;
-        ok &= f <= t && scope::zoom_holds(f, fs, n) && (f == scope::TB_MIN || !scope::zoom_holds(f - 1, fs, n));
+        ok &= if fs >= 50_000_000 { f == scope::TB_MIN } else { f <= t && scope::zoom_holds(f, fs, n) && (f == scope::TB_MIN || !scope::zoom_holds(f - 1, fs, n)) };
     }
     ck.t("zoom floor: holds ZOOM_MIN samples, the next faster does not, never above the record's timebase", ok);
     let mut s = scope::Settings::DEFAULT;
@@ -1139,7 +1142,7 @@ fn hit_tests(ck: &mut Ck) {
         ck.t("scope panel: the graph side (x < PANEL_X) is no panel target", ph(scope_ui::PANEL_X as u16 - 1, 60).is_none() && ph(scope_ui::PANEL_X as u16, 60).is_some());
     }
     ck.t("range page: Null on the ohm page only, the note row's right half", ui::range_hit(dmm::Button::Ohm, Some(0), 300, 160) == Some(Err(8)) && ui::range_hit(dmm::Button::Volt, Some(0), 300, 160) != Some(Err(8)));
-    let pv = scope_ui::PopVals { meas: [0, 10, 9, 11, 0], meas_n: 4, roll: false, persist: 0, bright: 100, grid: 50, rising: true, mode: 0, ac: false, probe: 3, colour: 2, math_colour: 1, pressed_cell: None, math_mode: 5, fft_hz: 3, hz_opts: [scope_ui::Txt::EMPTY; 4], fft_win: 2, fft_vrms: false, ttype: 0, pcond: 0, pwidth: 1e-3, runt_v: 0.0, tsrc: 0, gen_trace: false, cur: false, ch2_on: false, ch2_vdiv: scope_ui::Txt::EMPTY, ch2_func: 0, dec: scope_ui::dec::SetupVals::DEFAULT };
+    let pv = scope_ui::PopVals { meas: [0, 10, 9, 11, 0], meas_n: 4, roll: false, fast: false, persist: 0, bright: 100, grid: 50, rising: true, mode: 0, ac: false, probe: 3, colour: 2, math_colour: 1, pressed_cell: None, math_mode: 5, fft_hz: 3, hz_opts: [scope_ui::Txt::EMPTY; 4], fft_win: 2, fft_vrms: false, ttype: 0, pcond: 0, pwidth: 1e-3, runt_v: 0.0, tsrc: 0, gen_trace: false, cur: false, ch2_on: false, ch2_vdiv: scope_ui::Txt::EMPTY, ch2_func: 0, dec: scope_ui::dec::SetupVals::DEFAULT };
     for tab in 0..5u8 {
         host::reset(0);
         scope_ui::draw_mf(tab, &pv);
@@ -1151,6 +1154,7 @@ fn hit_tests(ck: &mut Ck) {
             scope_ui::MfHit::Clear => Some(200),
             scope_ui::MfHit::Default => Some(201),
             scope_ui::MfHit::Roll(on) => Some(300 + on as u32),
+            scope_ui::MfHit::Fast(on) => Some(302 + on as u32),
             scope_ui::MfHit::Persist(i) => Some(310 + i as u32),
             scope_ui::MfHit::Bright => Some(320),
             scope_ui::MfHit::Grid => Some(321),
@@ -1504,10 +1508,11 @@ fn tap_step_tests(ck: &mut Ck) {
         ck.t(&format!("tb list {cur}: each drawn label picks its own row"), ok);
         ck.t(&format!("tb list {cur}: outside the box closes, header / margins do not"), su::tb_hit(cur, 300, 100) == su::TbHit::Close && su::tb_hit(cur, 78, 100) == su::TbHit::Close && su::tb_hit(cur, 100, 215) == su::TbHit::Close && su::tb_hit(cur, 120, 30) == su::TbHit::Inside && su::tb_hit(cur, 81, 100) == su::TbHit::Inside && su::tb_hit(cur, 100, 20) == su::TbHit::Inside);
     }
-    ck.t("tb list: rows beyond the ends are no pick", su::tb_hit(3, 140, 60) == su::TbHit::Inside && su::tb_hit(29, 140, 200) == su::TbHit::Inside);
+    const LO: u8 = scope::TB_MIN as u8;
+    ck.t("tb list: rows beyond the ends are no pick", su::tb_hit(LO, 140, 60) == su::TbHit::Inside && su::tb_hit(29, 140, 200) == su::TbHit::Inside);
     let sc = |c: u8, a: i32| su::tb_scroll(c, a);
     ck.t("tb scroll: < 30 px no row, 30 px one row (down = faster)", sc(13, 29) == (13, 29) && sc(13, 30) == (12, 0) && sc(13, -65) == (15, -5));
-    ck.t("tb scroll: clamped at both ends, remainder dropped", sc(4, 90) == (3, 0) && sc(28, -90) == (29, 0) && sc(3, 45) == (3, 0));
+    ck.t("tb scroll: clamped at both ends, remainder dropped", sc(LO + 1, 90) == (LO, 0) && sc(28, -90) == (29, 0) && sc(LO, 45) == (LO, 0));
     // DMM wave view: the list starts at WAVE_TB_MIN (5 ms/div), no entry
     // below it to pick or scroll to; back to TB_MIN on exit.
     {
@@ -1518,7 +1523,7 @@ fn tap_step_tests(ck: &mut Ck) {
         su::set_tb_lo(crate::scope::TB_MIN);
         ck.t("tb list (wave view): nothing below 5 ms/div to pick", ok);
         ck.t("tb scroll (wave view): clamped at 5 ms/div", ok2);
-        ck.t("tb list: TB_MIN again after the wave view", su::tb_hit(3, 140, 120) == su::TbHit::Row(3) && sc(4, 90) == (3, 0));
+        ck.t("tb list: TB_MIN again after the wave view", su::tb_hit(LO, 140, 120) == su::TbHit::Row(LO) && sc(LO + 1, 90) == (LO, 0));
     }
     // A drag of 3 px reports up 137 px: 4 rows, applied once on release.
     let (mut cur, mut acc) = (13u8, 0);

@@ -179,6 +179,7 @@ pub struct HwTrig {
     suspended: bool,
     prepared: bool,
     armed: bool,
+    fired: bool,
     post_ticks: u32,
     pub last_cal: Option<CalResult>,
 }
@@ -190,6 +191,25 @@ const MAX_MISSES: u8 = 3;
 /// `set_enabled(true)` (DBG command) switches it on at run time.
 pub const DEFAULT_ENABLED: bool = false;
 
+/// Interrupts off; PRIMASK as it was, for `irq_restore` (it is set but while
+/// the AD2 stream runs: hy3131::stream::start clears it).
+///
+/// # Safety
+/// `irq_restore` follows.
+#[inline(always)]
+pub unsafe fn irq_off() -> u32 {
+    let m: u32;
+    core::arch::asm!("mrs {}, primask", "cpsid i", out(reg) m, options(nostack));
+    m
+}
+
+/// # Safety
+/// `m` is from `irq_off`.
+#[inline(always)]
+pub unsafe fn irq_restore(m: u32) {
+    core::arch::asm!("msr primask, {}", in(reg) m, options(nostack));
+}
+
 impl HwTrig {
     pub const fn new() -> Self {
         HwTrig {
@@ -200,6 +220,7 @@ impl HwTrig {
             suspended: false,
             prepared: false,
             armed: false,
+            fired: false,
             post_ticks: 0,
             last_cal: None,
         }
@@ -242,6 +263,7 @@ impl HwTrig {
         }
         self.prepared = false;
         self.armed = false;
+        self.fired = false;
     }
 
     /// Policy: use the comparator at all (default on; `note_miss` may turn it
@@ -350,48 +372,112 @@ impl HwTrig {
             // Load PSC (takes effect at an update event), then clear the flags.
             w32(TIM2_EGR, 1);
             w32(TIM2_SR, 0);
+            // CNT = 0 < CCR2: the gate stays open until the post count ends.
+            // Set here, not in `arm`, which runs inside the record.
+            w32(TIM2_CCMR1, CCMR1_PWM1);
+            // The end of the post count pends TIM2's interrupt (never enabled in
+            // the NVIC): `quiet_wait` sees it without a bus access.
+            w32(TIM2 + 0x0C, 1 << 2);
+            w32(0xE000_E280, 1 << 28);
             // CH1 capture enable; rising trigger = falling PA15 edge (CC1P = 1).
             w32(TIM2_CCER, 1 | if rising { 1 << 1 } else { 0 });
             w32(TIM1_SMCR, TIM1_SMCR_GATED_BY_TIM2);
         }
         self.prepared = true;
         self.armed = false;
+        self.fired = false;
     }
 
     /// Enable the trigger once the pre-trigger part of the record is written
     /// (the stock arms from TIM5 CC1 at `pre`). From here the next PA15 edge
-    /// starts the post-trigger count.
+    /// starts the post-trigger count. One register write: a series of timer
+    /// accesses inside a record costs it samples (`status`).
     pub fn arm(&mut self) {
         if !self.prepared || self.armed {
             return;
         }
-        unsafe {
-            w32(TIM2_CNT, 0);
-            w32(TIM2_SR, 0);
-            w32(TIM2_CCMR1, CCMR1_PWM1);
-            w32(TIM2_SMCR, SMCR_TS_TI1FP1 | 6);
-        }
+        unsafe { w32(TIM2_SMCR, SMCR_TS_TI1FP1 | 6) };
         self.armed = true;
+        self.fired = false;
     }
 
-    /// Where the engine is.
-    pub fn status(&self) -> Status {
+    /// Armed (no register access).
+    pub fn is_armed(&self) -> bool {
+        self.armed
+    }
+
+    /// The edge was seen: TIM2 runs (it is not one-pulse, so it stays on).
+    /// Read until it is true, then remembered.
+    pub fn fired(&mut self) -> bool {
+        self.fired = self.fired || (self.armed && unsafe { r32(TIM2_CR1) } & 1 != 0);
+        self.fired
+    }
+
+    /// `arm` at the core cycle `at`, exactly (interrupts off, no other bus
+    /// access before): at some places in the sampling the write costs the
+    /// DMA a request.
+    #[inline(never)]
+    pub fn arm_at(&mut self, at: u32) {
+        unsafe {
+            let m = irq_off();
+            while (at.wrapping_sub(r32(0xE000_1004)) as i32) > 80 {}
+            core::arch::asm!(
+                "ldr {n}, [{c}]",
+                "subs {n}, {at}, {n}",
+                "it mi",
+                "movmi {n}, #0",
+                "cmp {n}, #95",
+                "it hi",
+                "movhi {n}, #95",
+                "adr {a}, 2f",
+                "sub {a}, {a}, {n}, lsl #1",
+                "orr {a}, {a}, #1",
+                "bx {a}",
+                ".balign 4",
+                ".rept 96",
+                "nop",
+                ".endr",
+                "2:",
+                "str {v}, [{p}]",
+                "msr primask, {m}",
+                m = in(reg) m, n = out(reg) _, a = out(reg) _, at = in(reg) at, c = in(reg) 0xE000_1004u32,
+                v = in(reg) SMCR_TS_TI1FP1 | 6, p = in(reg) TIM2_SMCR,
+            );
+        }
+        self.armed = true;
+        self.fired = false;
+    }
+
+    /// Stand still, interrupts off, until the record's post count is over or
+    /// `max` core cycles are; only the core's own registers are read.
+    /// Returns when it began and ended (DWT) and whether the count is over.
+    #[inline(never)]
+    pub fn quiet_wait(max: u32) -> (u32, u32, bool) {
+        unsafe {
+            let m = irq_off();
+            let t = r32(0xE000_1004);
+            while r32(0xE000_1004).wrapping_sub(t) < max && r32(0xE000_E200) & 1 << 28 == 0 {}
+            let r = (t, r32(0xE000_1004), r32(0xE000_E200) & 1 << 28 != 0);
+            irq_restore(m);
+            r
+        }
+    }
+
+    /// Where the engine is. Once armed this reads TIM2: in a fast record call
+    /// it only when the DMA stands still (scope.rs `hw_poll`). CPU accesses to
+    /// a timer next to a GPIO access make the sample DMA late, which costs
+    /// the record samples.
+    pub fn status(&mut self) -> Status {
         if !self.prepared {
             return Status::Off;
         }
         if !self.armed {
             return Status::Prepared;
         }
-        let (sr, cr1, cnt) = unsafe { (r32(TIM2_SR), r32(TIM2_CR1), r32(TIM2_CNT)) };
-        let fired = sr & (1 << 6) != 0 || cr1 & 1 != 0;
-        if !fired {
+        if !self.fired() {
             return Status::Armed;
         }
-        if sr & (1 << 2) != 0 || cnt >= self.post_ticks {
-            Status::Done
-        } else {
-            Status::Fired
-        }
+        if unsafe { r32(TIM2_CNT) } >= self.post_ticks { Status::Done } else { Status::Fired }
     }
 
     /// Post-trigger samples of the current preparation (what `prepare` got).
@@ -413,6 +499,7 @@ impl HwTrig {
         }
         self.prepared = false;
         self.armed = false;
+        self.fired = false;
     }
 
     /// The comparator fired but the software search found no crossing near

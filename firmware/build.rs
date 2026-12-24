@@ -5,6 +5,10 @@
 fn main() {
     println!("cargo:rerun-if-changed=link-native.x");
     println!("cargo:rerun-if-env-changed=DM40_VERSION_SUFFIX");
+    // The developer image has its own region B budget (link-native.x).
+    if std::env::var_os("CARGO_FEATURE_DBG_DEV").is_some() {
+        println!("cargo:rustc-link-arg-bins=--defsym=__dbg_dev=1");
+    }
     let pkg = std::env::var("CARGO_PKG_VERSION").unwrap();
     let suffix = std::env::var("DM40_VERSION_SUFFIX").unwrap_or_default();
     // Letters, digits, '-' and '.' only: it is part of a file name too.

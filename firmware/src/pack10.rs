@@ -127,6 +127,29 @@ pub fn pack_in_place(p: *mut u8, n: usize) {
     }
 }
 
+/// Pack `n` samples kept as two halves of raw u16s, the even ones from byte
+/// `a` of `p` and the odd ones from byte `b` (scope.rs `FAST_A` / `FAST_B`:
+/// one DMA stream each), to the start of `p`. Group g (samples 4 g ..) goes
+/// to bytes 5 g .. 5 g + 4 after its two words at a + 4 g and b + 4 g are
+/// read: with a >= n / 4 and b > a no unread sample is overwritten. `a`,
+/// `b` and `n` multiples of 4.
+#[inline(never)]
+#[cfg_attr(target_os = "none", link_section = ".text.a2.pack_halves")]
+pub fn pack_halves(p: *mut u8, a: usize, b: usize, n: usize) {
+    for g in 0..n / 4 {
+        // SAFETY: the caller owns both halves; reads before the writes.
+        unsafe {
+            let e = core::ptr::read_volatile(p.add(a + 4 * g) as *const u32);
+            let o = core::ptr::read_volatile(p.add(b + 4 * g) as *const u32);
+            let lo = (e & 0x3FF) | (o & 0x3FF) << 10 | ((e >> 16) & 0x3FF) << 20 | (o >> 16) << 30;
+            let hi = ((o >> 18) & 0xFF) as u8;
+            let w = p.add(5 * g);
+            core::ptr::write_unaligned(w as *mut u32, lo);
+            w.add(4).write(hi);
+        }
+    }
+}
+
 /// Packed codes `off .. off + len` of a ring of `cap` samples at `base`
 /// (index wraps at `cap`; off < cap, len <= cap); `cap` 0: samples `off ..
 /// off + len` of the coded ring (`CODED`).

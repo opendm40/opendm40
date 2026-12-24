@@ -615,6 +615,7 @@ Candidates left (measured or estimated, not done):
 - the image ends at or below `0x080A0000`, with >= 4 KiB of region C free
   below it (`build.sh` ends with a warning banner on stderr below 8 KiB);
 - region B (`.text`, hot) fits below `0x08080000` and leaves >= 8 KiB free
+  (the developer image >= 4 KiB)
   (`build.sh` ends with a warning banner on stderr below 16 KiB);
 - TCM stack (64 KiB - .data/.bss) >= 42 KiB;
 - SRAM >= 8 KiB free above `.sram_bss`.

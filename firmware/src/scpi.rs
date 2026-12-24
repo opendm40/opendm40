@@ -937,7 +937,7 @@ fn nums<const N: usize>(a: &[u8]) -> [u32; N] {
 ///   level (TRIG:LEV) on its scale; turns CH2 on; docs/scope-gen-channel.md)
 ///   CHANnel1:OFFSet <V> (the vertical position as a voltage added to the
 ///   signal: positive moves the trace up)   ACQuire:SRATe? (S/s; stopped:
-///   the stored record's rate)
+///   the stored record's rate)   ACQuire:FAST ON|OFF (100 MS/s at 10 .. 50 ns/div)
 ///   RUN  STOP  SINGle   DIGitize (one acquisition with the current sweep,
 ///   then STOP)   TRIGger:STATus? (STOP|WAIT|AUTO|TD|RUN)
 ///   SCOPe:MEASure:VPP|VAVG|VRMS|FREQ?
@@ -1001,6 +1001,12 @@ pub enum Cmd {
     Digitize,
     ChOffs(Option<f32>),
     AcqSrate,
+    /// ACQuire:FAST: 100 MS/s in place of 50 (scope::fast).
+    AcqFast(Option<bool>),
+    /// DBG:ADCPH <0..3>: the scope ADC clock's phase against the reads, of the
+    /// rate in use at the fast timebases (50 or 100 MS/s: 0, 1).
+    #[cfg_attr(not(feature = "dbg-dev"), allow(dead_code))]
+    DbgAdcPh(Option<u32>),
     /// Debug: sample the DAC output pin PA4 with the MCU ADC.
     DiagDac,
     /// Debug: count PB14 (PWM output) rising edges for 2 ms.
@@ -2037,6 +2043,8 @@ fn func_name(mode: u8) -> &'static str {
 }
 
 impl Scpi {
+    #[inline(never)] // start-up only (region C)
+    #[cfg_attr(target_os = "none", link_section = ".cold.scpi_new")]
     pub const fn new() -> Self {
         Scpi { buf: [0; 512], len: 0, errq: [""; ERRQ], errn: 0, asked: NO_FUNC }
     }
@@ -2353,6 +2361,11 @@ impl Scpi {
                 _ if kw(p0, "SINGle") && !query => out = Out::Instr(Cmd::Single),
                 _ if kw(p0, "DIGitize") && !query => out = Out::Instr(Cmd::Digitize),
                 _ if kw(p0, "ACQuire") && query && parts.len() == 2 && kw(parts[1], "SRATe") => out = Out::Instr(Cmd::AcqSrate),
+                _ if kw(p0, "ACQuire") && parts.len() == 2 && parts[1] == b"FAST" => match on_off(trim(arg)) {
+                    _ if query => out = Out::Instr(Cmd::AcqFast(None)),
+                    Some(on) => out = Out::Instr(Cmd::AcqFast(Some(on))),
+                    None => self.err_arg(no_arg, "Illegal parameter value"),
+                },
                 _ if kw(p0, "SCOPe") && query => {
                     let m = parts.last().copied().unwrap_or(&[]);
                     let k = if kw(m, "VPP") {
@@ -2487,6 +2500,12 @@ impl Scpi {
                         _ => self.err_arg(no_arg, "Illegal parameter value"),
                     }
                 }
+                #[cfg(feature = "dbg-dev")]
+                _ if p0 == b"DBG" && parts.get(1) == Some(&&b"ADCPH"[..]) => match parse_num(arg) {
+                    _ if query => out = Out::Instr(Cmd::DbgAdcPh(None)),
+                    Some(v) if (0.0..=3.0).contains(&v) => out = Out::Instr(Cmd::DbgAdcPh(Some(v as u32))),
+                    _ => self.err_arg(no_arg, "Illegal parameter value"),
+                },
                 #[cfg(feature = "dbg-dev")]
                 _ if p0 == b"DBG" && parts.get(1) == Some(&&b"HWTRIG"[..]) => {
                     let c = match (parts.get(2).copied(), parts.get(3).copied(), query) {

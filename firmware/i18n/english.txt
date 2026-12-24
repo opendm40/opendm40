@@ -614,3 +614,4 @@ volts at the DMM jacks
 volts at the probe tip\r\n
 yellow
 zh
+MS/s:

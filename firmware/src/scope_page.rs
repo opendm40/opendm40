@@ -86,7 +86,7 @@ pub(super) struct Touch {
     cur: ui::Cursors,
     /// Stopped scope: stored-record anchor at the press (pan base), and the
     /// pan so far (px).
-    anchor: Option<usize>,
+    anchor: Option<f32>,
     pan: i32,
     /// The drag's axis (kept until the release): a grabbed marker's own
     /// axis from the press, else decided by the first AXIS_PX of travel.
@@ -918,12 +918,9 @@ impl App {
                 lo = r1.min(r2);
                 hi = r1.max(r2);
             } else if n >= 2 {
-                // Fewer samples than columns (fast timebases, <= 1 us/div
-                // with the 50 MS/s record): band-limited sin(x)/x
-                // interpolation (UF-41, src/sinc.rs Lanczos-3) instead of
-                // straight lines between the samples.
-                let p = i as f32 * (n - 1) as f32 / (scope::COLS - 1) as f32;
-                let r = (r0 + slope * crate::sinc::at(&f.data, p)) as i32;
+                // Fewer samples than columns (fast timebases): band-limited
+                // sin(x)/x interpolation (UF-41), done by App::scope_poll.
+                let r = (r0 + slope / crate::scope_wav::SUB as f32 * crate::scope_wav::screen()[i] as f32) as i32;
                 lo = r;
                 hi = r;
             } else {
@@ -1159,8 +1156,8 @@ impl App {
                 ((i * n / scope::COLS) as f64, ((i + 1) * n / scope::COLS).max(i * n / scope::COLS + 1) as f64)
             } else {
                 // Fewer samples than columns: the column's own time span.
-                let k = (n - 1) as f64 / (scope::COLS - 1) as f64;
-                (i as f64 * k, (i as f64 + 1.0) * k)
+                let k = n as f64 / scope::COLS as f64;
+                (i as f64 * k + f.shift as f64, (i as f64 + 1.0) * k + f.shift as f64)
             };
             let (lo, hi) = g.span(off as f64 + a, off as f64 + b);
             let (r1, r2) = (row(lo), row(hi));
@@ -2509,6 +2506,7 @@ impl App {
             meas: self.meas_sel,
             meas_n: self.meas_n as u8,
             roll: self.roll,
+            fast: scope::fast(),
             persist: self.sp.persist,
             bright: self.sp.bright,
             grid: self.sp.grid,
@@ -2868,6 +2866,10 @@ impl App {
                 self.roll = on;
                 self.scope.roll = on;
                 // Stock: roll on with a slower index enters roll at 22.
+                self.scope_set(st, now);
+            }
+            su::MfHit::Fast(on) => {
+                self.scope.set_fast(on);
                 self.scope_set(st, now);
             }
             su::MfHit::Persist(i) => {
@@ -3246,6 +3248,7 @@ impl App {
         *p1 |= su::tap_code(s.tap_mode) << 28;
         *p11 |= (s.swipes as u32) << 3 | (s.persist as u32 & 3) << 4 | (!s.press_fx as u32) << 6;
         *p11 |= ((s.grid.min(100) as u32 / 10) ^ 5) << 12;
+        *p11 |= (!scope::fast() as u32) << 7;
     }
 
     /// Extension words (persist::W_SCOPE_EXT..): [0] math flags / indices,
@@ -3325,7 +3328,7 @@ impl App {
         self.sp.ch1_off = p[3] >> 13 & 1 != 0;
         self.ch2.pos = (p[5] as u16 as i16).clamp(-392, 392);
         self.scope.ch2_pos = self.ch2.pos;
-        self.scope.ch2_on = self.ch2.on;
+        self.scope.set_ch2(self.ch2.on, self.view == View::Scope);
         st.runt_row = dd.runt_row + (p[3] >> 16) as u16 as i16 as i32;
         st.pwidth = if p[4] == 0 { dd.pwidth } else { f32::from_bits(p[4]) };
         self.scope.apply(st, 0);
@@ -3338,6 +3341,7 @@ impl App {
         s.swipes = p11 >> 3 & 1 != 0;
         s.persist = (p11 >> 4 & 3) as u8;
         s.press_fx = p11 >> 6 & 1 == 0;
+        scope::restore_fast(p11 >> 7 & 1 == 0);
         s.grid = (((p11 >> 12 & 0xF) ^ 5).min(10) * 10) as u8;
         s.tap_mode = su::tap_decode(p1 >> 28);
     }
@@ -3399,7 +3403,8 @@ pub(super) fn autoset_log(out: &mut crate::scpi::Scpi) {
 
 /// First timebase whose s/div exceeds a quarter period (FUN_08033388).
 fn tb_for(period: f32) -> usize {
-    scope::SDIV.iter().position(|&d| period / 4.0 < d).unwrap_or(scope::TB_MAX).clamp(scope::TB_MIN, scope::TB_YT_MAX)
+    let t = scope::SDIV.iter().position(|&d| period / 4.0 < d).unwrap_or(scope::TB_MAX);
+    scope::tb_auto(t).min(scope::TB_YT_MAX)
 }
 
 const _: () = assert!(scope::CAP <= crate::scope_csv::REC_MAX, "scope CSV sized for the record");

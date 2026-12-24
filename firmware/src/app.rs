@@ -936,6 +936,7 @@ impl App {
             self.host_scope = false;
         }
         self.view = v;
+        self.scope.set_ch2(self.ch2.on, v == View::Scope);
         self.update_rails(clk);
         self.redraw = true;
     }
@@ -2421,7 +2422,8 @@ impl App {
         p[6] |= (sc.hpos as u32 + 1) << 18 | (sc.vzoom.min(2) as u32) << 28;
         // Scope page: colour, brightness, tap-step mode (p[1] bits 17..29),
         // drag mode, swipes, persistence, pressed feedback, grid intensity
-        // (p[11] bits 1..6, 12..15); 0 = default everywhere.
+        // (p[11] bits 1..6, 12..15), 50 MS/s only (bit 7); 0 = default
+        // everywhere.
         let (mut p1, mut p11) = (p[1], p[11]);
         self.sp_persist(&mut p1, &mut p11);
         p[1] = p1;
@@ -2923,18 +2925,27 @@ impl App {
         self.prof[0] = self.prof[0].max(cyc().wrapping_sub(t0) / 200);
         if let Some(f) = polled {
             let n = f.data.len();
-            // The screen columns for WAV:DATA? (scope_wav.rs, SRAM); roll
+            // The screen columns for WAV:DATA? (scope_wav.rs, SRAM), codes x
+            // SUB; fewer samples than columns: the trace as sp_frame draws
+            // it, sin(x)/x (src/sinc.rs) from the record, the trigger's
+            // crossing on its column (Frame::shift); roll
             // (#128): the middle of each column's min / max, 0 where the
             // roll has no data yet.
-            for (i, w) in crate::scope_wav::screen().iter_mut().enumerate().take(if n > 0 { 400 } else { 0 }) {
+            const SUB: u32 = crate::scope_wav::SUB as u32;
+            if (2..400).contains(&n) {
+                let rec = self.scope.record();
+                let (src, off) = rec.offset_of(&f.data).map_or((f.data, 0), |o| (rec, o));
+                crate::sinc::trace(&src, off, n, f.shift, SUB as f32, crate::scope_wav::screen());
+            }
+            for (i, w) in crate::scope_wav::screen().iter_mut().enumerate().take(if n >= 400 { 400 } else { 0 }) {
                 let a = i * n / 400;
                 let b = ((i + 1) * n / 400).max(a + 1).min(n);
                 let sum: u32 = (a..b).map(|i| f.data.at(i) as u32).sum();
-                *w = (sum / (b - a) as u32) as u16;
+                *w = (sum * SUB / (b - a) as u32) as u16;
             }
             if let (0, Some(cols)) = (n, f.cols) {
                 for (w, &(lo, hi)) in crate::scope_wav::screen().iter_mut().zip(cols.iter()) {
-                    *w = if lo == u16::MAX { 0 } else { (lo + hi) / 2 };
+                    *w = if lo == u16::MAX { 0 } else { (lo + hi) * (SUB / 2) as u16 };
                 }
                 // No linear record (rolling; a stopped record zoomed out beyond
                 // its length): no measurements, not the last frame's (#128).
@@ -5422,6 +5433,21 @@ impl App {
                 true
             }
             #[cfg(feature = "dbg-dev")]
+            C::DbgAdcPh(Some(p)) => {
+                crate::scope::set_fast_phase(p);
+                false
+            }
+            #[cfg(feature = "dbg-dev")]
+            C::DbgAdcPh(None) => {
+                let (p, sw, lost) = crate::scope::fast_phase();
+                out.put_u32(p);
+                out.put_bytes(b",");
+                out.put_u32(sw);
+                out.put_bytes(b",");
+                out.put_u32(lost);
+                true
+            }
+            #[cfg(feature = "dbg-dev")]
             c @ (C::DbgGenLag(_) | C::DbgGenStat | C::DbgCh2Lag(_)) => self.dbg_gen(c, out),
             #[cfg(feature = "dbg-dev")]
             C::DbgSentLog => {
@@ -5660,6 +5686,14 @@ impl App {
                 out.put_f32(crate::scope_ui::VDIV_VAL[self.gen_vdiv_idx() as usize]);
                 Some(())
             }
+            C::AcqFast(Some(on)) => {
+                self.scope.set_fast(on);
+                None
+            }
+            C::AcqFast(None) => {
+                out.put_bytes(if scope::fast() { b"1" } else { b"0" });
+                Some(())
+            }
             C::GenDisp(Some(on)) => {
                 self.gen_trace_set(on, now);
                 sc = self.scope.s;
@@ -5693,7 +5727,7 @@ impl App {
                 out.put_bytes(b"#3400");
                 let mut w = [0u8; 400];
                 for (b, c) in w.iter_mut().zip(crate::scope_wav::screen().iter()) {
-                    *b = (*c >> 2) as u8;
+                    *b = (*c / (4 * crate::scope_wav::SUB)) as u8;
                 }
                 out.put_bytes(&w);
                 Some(())

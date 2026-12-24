@@ -351,6 +351,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
     let mut touch_events = 0u32;
     let mut next_touch = 0u64;
     let mut next_poll = 0u64;
+    let mut dmm_due: Option<u64> = None;
     let mut draw_hold_until = 0u64;
     // DBG:KEY n,ms: the deferred key-up (code, due time).
     let mut dbg_key_up: Option<(u8, u64)> = None;
@@ -421,20 +422,24 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
         msc.set_usb_state(dev.state());
         app.usb_host = dev.state() == UsbDeviceState::Configured;
         power::USB_CONF.store(app.usb_host, core::sync::atomic::Ordering::Relaxed);
+        // The SPI flash work waits for a fast scope record (`flash_hold`).
+        let flash_ok = !app.scope.flash_hold(now);
         // The INFO/ mirror's sectors while the stream runs: at most one per
         // pass, paced against the fast logger (vdisk.rs `mirror_pass`).
         #[cfg(feature = "vdisk")]
         vdisk::mirror_pass(fastlog::mirror_level(logger.waiting(), logger::CAP as u32));
-        #[cfg(feature = "vdisk")]
-        msc.poll(&mut [&mut info]);
-        #[cfg(not(feature = "vdisk"))]
-        msc.poll(&mut [&mut disk]);
+        if flash_ok {
+            #[cfg(feature = "vdisk")]
+            msc.poll(&mut [&mut info]);
+            #[cfg(not(feature = "vdisk"))]
+            msc.poll(&mut [&mut disk]);
+        }
         // A host READ of the disk: poll on while its data phase runs, up to
         // a budget per pass (full-speed bulk: <= 19 packets of 64 bytes per
         // 1 ms frame, one in flight at a time; the host takes one every
         // ~50 us). Less while a logger session runs (the AD1 main-loop
         // sampler, the fast logger's drain).
-        if msc.reading() {
+        if flash_ok && msc.reading() {
             let budget = if logger.active() || fastlog::active() { MSC_PUMP_LOG_CYC } else { MSC_PUMP_CYC };
             let t0 = cyc();
             while msc.reading() && cyc().wrapping_sub(t0) < budget {
@@ -1793,7 +1798,8 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
         #[cfg(feature = "vdisk")]
         screenshot::prep_poll(
             now,
-            !csvlog::writing()
+            flash_ok
+                && !csvlog::writing()
                 && !fastlog::active()
                 && !upload::busy()
                 && !logger.disk_writes_blocked()
@@ -1837,7 +1843,9 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
         lcd::defer_flush(); // a repaint's batch (App::repaint)
         // The settings' copy on the SPI disk (setfile.rs): a few seconds
         // after a change, never during an AD1 logger session.
-        setfile::poll(now, logger.disk_writes_blocked());
+        if flash_ok {
+            setfile::poll(now, logger.disk_writes_blocked());
+        }
         if force_draw {
             dialog::log_panel_reset(); // the repaint covered it: draw it again
         }
@@ -1951,6 +1959,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
         mark(3, &mut ts);
         if now >= next_poll {
             next_poll = now + 5;
+            dmm_due = dmm_due.or(Some(now));
             prof::enter(prof::BT);
             // Module power (PC0) follows the BT setting.
             bt.power(app.bt_on);
@@ -1975,6 +1984,10 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
             }
             prof::exit(prof::BT);
             mark(4, &mut ts);
+        }
+        // The DMM poll waits for a fast scope record (scope.rs `dmm_wait`).
+        if dmm_due.is_some_and(|t| busy || !app.scope.dmm_wait(now, t)) {
+            dmm_due = None;
             prof::enter(prof::DMM);
             if !busy {
                 if let Some(raw) = app.dmm.poll(&mut clk) {
@@ -2012,6 +2025,7 @@ fn run(mut clk: Clock, app: &'static mut app::App) -> ! {
             }
             // The beeper indicator follows the comparator read just now.
             app.beep_ind(now, can_draw, !busy);
+            app.scope.requiet();
             prof::exit(prof::DMM);
             mark(5, &mut ts);
         }

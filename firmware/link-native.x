@@ -370,10 +370,8 @@ SECTIONS
         /* DBG:GENTRIG:LAG / STAT? and DBG:CH2:LAG (the GEN / CH2 channels'
          * tuning replies, App::dbg_gen). */
         *(.text.*8opendm403app*3App7dbg_gen*);
-        /* Start-up only (App::new): the scope's SHOWN / STRIP_SHOWN reset
-         * (scope_ui::init_shown) and the backup-SRAM record set-up
+        /* Start-up only (App::new): the backup-SRAM record set-up
          * (persist::init, also splash / setfile::boot). */
-        *(.text.*8opendm408scope_ui10init_shown*);
         *(.text.*8opendm407persist4init*);
         /* DBG:OHM6 (the 600 Mohm range's tuning, dmm.rs Ohm600). */
         *(.text.*8opendm403dmm*3Dmm10ohm600_dbg*);
@@ -484,7 +482,6 @@ SECTIONS
         *(.text.*8opendm403app9app_power7gain_of*);
         *(.text.*8opendm406hy31317out_pin*);
         *(.text.*8opendm408spiflash9block_crc*);
-        *(.text.*8opendm408spiflash6af_pin*);
         *(.text.*8opendm405touch7rise_ns*);
         *(.text.*8opendm405touch6od_pin*);
         /* ... and the read-only data only region C code reads: ui.rs
@@ -635,4 +632,6 @@ ASSERT(__bkp_bss_end <= 0x40024FE8, ".bkp_bss reaches the settings sequence word
 ASSERT(__usbhs_bss_start >= 0x40060000 && __usbhs_bss_end <= 0x40061000, ".usbhs_bss outside the 4 KiB USBHS FIFO RAM");
 ASSERT(_stack_top - __bss_end >= 42K, "TCM stack below 42 KiB (worst path ~21.5 KiB + 20 KiB headroom): move CPU-only statics to .sram_bss");
 ASSERT(ORIGIN(SRAM) + LENGTH(SRAM) - __sram_bss_end >= 8K, "less than 8 KiB of SRAM free: overlay or shrink a buffer (docs/native-boot.md memory map)");
-ASSERT(0x08080000 - __b_end >= 8K, "less than 8 KiB of zero-wait flash (region B) free: move rarely run code to .cold");
+/* The developer image (dbg-dev, build.rs): 4 KiB, its DBG: commands are not
+ * in a release. */
+ASSERT(0x08080000 - __b_end >= (DEFINED(__dbg_dev) ? 4K : 8K), "less than 8 KiB (developer image: 4 KiB) of zero-wait flash (region B) free: move rarely run code to .cold");
