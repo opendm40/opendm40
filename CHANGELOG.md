@@ -7,6 +7,7 @@ section named after the tag as the release notes; how to cut a release:
 
 ## Unreleased
 
+- **Scope: rare edges in Normal and Single.** After 0.1 s without a trigger the scope missed most edges that came a second or so apart.
 - **Device info:** two more lines: MCU (its flash and SRAM size) and SPI flash (the USB disk chip, by name or JEDEC ID); the vendor is now part of the Model line ([manual](docs/manual/README.md#the-device-page)).
 - **Scope: wide graph.** A swipe right on the right panel hides it; the graph and the measurement row take the whole width, with a 5th measurement (MF > Measure takes five). A swipe left from the right edge brings the panel back ([manual](docs/manual/README.md#the-scope-page)).
 - **USB disk: `DEBUG/MCUFLASH.BIN`**, a raw copy of the meter's whole 1 MB program memory (bootloader, update loader, calibration, firmware), for a repair with a hardware programmer ([manual](docs/manual/README.md#back-up-your-meter)).

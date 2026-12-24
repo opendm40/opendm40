@@ -2194,6 +2194,13 @@ impl Scope {
                     None if self.untrig_ok() => len - self.screen,
                     None => {
                         self.stored_valid = false;
+                        // No edge at all: a new, longer wait. The search above
+                        // takes about 12 ms, the comparator off. (With the
+                        // old deadline every next record ended as soon as it
+                        // was full: 4 of 36 edges at 1 Hz taken.) Not a round
+                        // time: a 1 Hz signal would meet the search again
+                        // and again.
+                        self.deadline = now + self.auto_timeout().max(1373);
                         return None;
                     }
                 };
