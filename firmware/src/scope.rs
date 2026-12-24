@@ -6,8 +6,8 @@
 //! starting the ADC clock (ADC_PH). The log (`log_run`) still reads as the
 //! stock firmware does below 50 MS/s: stream 3 ch 7 (TIM8_CH2) latches IDR at
 //! 50 MHz, stream 4 copies the latch.
-//! Fast option (`FAST`, off by default): 66.7 MS/s in place of 50, two DMA
-//! streams, a sample each in turn ("The 66.7 MS/s option" below).
+//! Fast option (`FAST`, on by default): 100 MS/s up to 50 ns/div, two DMA
+//! streams, a sample each in turn ("The 100 MS/s option" below).
 //! Software trigger: fs > STREAM_FS: one linear record per frame (CAP
 //! samples), the crossing searched over every position that leaves a full
 //! screen around it; fs <= STREAM_FS: a circular record searched continuously
@@ -152,60 +152,62 @@ fn base() -> *mut u8 {
     unsafe { core::ptr::addr_of_mut!(DMA.buf) as *mut u8 }
 }
 
-// ---- The 66.7 MS/s option (MF > Display > MS/s, ACQuire:FAST)
+// ---- The 100 MS/s option (MF > Display > MS/s, ACQuire:FAST)
 //
-// The ADC clock is 200 MHz / 3 (TIM8, high 2 of 3 ticks): above the
-// 3PA1030's 50 MSPS, its low phase 5 ns against the datasheet's 9.5 ns
-// minimum. One DMA stream needs 4 HCLK cycles a sample (device 2026-12-22:
+// The ADC clock is 200 MHz / 2 (TIM8): twice the 3PA1030's rated 50 MSPS.
+// One DMA stream needs 4 HCLK cycles a sample (device 2026-12-22:
 // asked every 3 it serves every 6), two streams in turn keep up: TIM1 has
-// a period of 6 ticks, CC4 (stream 4) reads the even samples and CC2
+// a period of 4 ticks, CC4 (stream 4) reads the even samples and CC2
 // (stream 2) the odd ones. Each stream fills its own half of BUF, slot i of
 // the record or ring being slot i / 2 of half A (even i) or B (odd), and
 // `snapshot_mark` packs both into the usual packed record.
 /// The option is on (the settings keep it: App::sp_persist).
-static FAST: AtomicBool = AtomicBool::new(false);
-/// Its rate, S/s (200 MHz / 3, rounded: 5e-9 off). Record times that add up
-/// (GEN, CH2) use the exact 3 ticks a sample (`t_step`).
-pub const FAST_FS: u32 = 66_666_667;
+static FAST: AtomicBool = AtomicBool::new(true);
+/// Its rate, S/s (200 MHz / 2).
+pub const FAST_FS: u32 = 100_000_000;
+/// The slowest timebase it is used at, 50 ns/div: the stock's timebases (100
+/// ns/div and slower) keep 50 MS/s, the ADC's rated clock.
+const FAST_TB: usize = 2;
 /// Core ticks a sample.
-const FAST_T: u32 = 3;
-/// TIM1 compare values of streams 4 and 2. On the device the pairs {1, 2} x
-/// {3, 4} read clean at one phase of the ADC clock, the pairs around them
-/// a conversion twice or in transition; 1 and 4 are 3 ticks apart, so the
-/// two streams never ask closer together than the period allows.
+const FAST_T: u32 = 2;
+/// TIM1 compare values of streams 4 and 2: half a period (2 ticks) apart.
 const FAST_C4: u32 = 1;
-const FAST_C2: u32 = 4;
-/// TIM8's count when TIM1's TRGO starts it (0..=2): the ADC clock's phase
-/// against the reads, exact in every record. DBG:ADCPH sets it.
-static FAST_PH: AtomicU32 = AtomicU32::new(FAST_PH_DEFAULT);
-/// Device 2026-12-22, 3.08 MHz sine: at 1 the error against the sine is 50
-/// MS/s's (3.6 codes), at 2 some samples are off by more than 34 codes, at 0
-/// most.
-const FAST_PH_DEFAULT: u32 = 1;
+const FAST_C2: u32 = 3;
+/// The DMM channel is on (`Scope::set_ch2`).
+static CH2: AtomicBool = AtomicBool::new(false);
+/// TIM8's count when TIM1's TRGO starts it (0, 1): the ADC clock's phase
+/// against the reads, exact in every record. Device 2026-12-23: 0 no wrong
+/// sample at any drive of PC6, 1 up to 1.1 %. DBG:ADCPH sets it.
+static FAST_PH: AtomicU32 = AtomicU32::new(0);
+/// Core cycles from the start of a TIM1 period to the comparator's arming
+/// write (hwtrig `arm_at`): a place where it costs the DMA no request.
+const FAST_ARM: u32 = 2;
+/// Comparator records in a row whose edge came too late in the silence.
+static FAST_NOISY: AtomicU32 = AtomicU32::new(0);
 /// Comparator records dropped, a stream having lost a request (`fast_lost`).
 static FAST_DROP: AtomicU32 = AtomicU32::new(0);
 /// Samples of a half and of the ring / record: half A starts FAST_M / 2
 /// bytes into BUF, which the packing needs (pack10::pack_halves), B after
 /// A with a gap for its discarded first samples (`lin_pre` / 2).
 const FAST_M: usize = ((CAP * 2 - FAST_GAP) * 2 / 9) & !7;
-const FAST_GAP: usize = 32;
+const FAST_GAP: usize = 48;
 const FAST_CAP: usize = FAST_M * 2;
 const FAST_A: usize = FAST_M / 2;
 const FAST_B: usize = FAST_A + FAST_M * 2 + FAST_GAP;
-const FAST_PRE: usize = crate::dlog::scope_stale_head(FAST_FS);
+const FAST_PRE: usize = (crate::dlog::scope_stale_head(FAST_FS) + 1) & !1;
 const _: () = assert!(FAST_B + FAST_M * 2 <= CAP * 2 && FAST_A >= FAST_CAP / 4 && FAST_A % 4 == 0 && FAST_B % 4 == 0);
 const _: () = assert!(FAST_PRE % 2 == 0 && FAST_PRE <= FAST_GAP);
-// The longest screen (50 us/div) and a comparator record's search window.
-const _: () = assert!(25_000 * 4 / 3 + 2 * WIN < FAST_CAP);
+// The longest screen (50 ns/div) and a comparator record's search window.
+const _: () = assert!(50 + 2 * WIN < FAST_CAP);
 /// Stale samples at the front of a fast comparator ring (as HEAD_HW): the
 /// ADC clock starts 2 samples late (`start`), its pipeline is 4 clocks +
 /// 25 ns (datasheet), so 8 samples and a margin (inferred).
-const HEAD_FAST: usize = 10;
-/// The GEN channel's lag is shorter by the ADC's pipeline: 4 clocks of 3
+const HEAD_FAST: usize = 14;
+/// The GEN channel's lag is shorter by the ADC's pipeline: 4 clocks of 2
 /// ticks, not 4 (inferred from the datasheet).
-const FAST_LAG: i32 = 4;
+const FAST_LAG: i32 = 8;
 
-/// The 66.7 MS/s option is on.
+/// The 100 MS/s option is on.
 pub fn fast() -> bool {
     FAST.load(Relaxed)
 }
@@ -247,17 +249,21 @@ fn raw_slot(fast: bool, i: usize) -> *mut u16 {
 /// The sample rate of timebase `tb` (MCX), the option applied.
 fn tb_fs(tb: usize) -> u32 {
     let fs = TB[tb].0;
-    if fs == 50_000_000 && fast() { FAST_FS } else { fs }
+    match fs {
+        // The DMM channel's ISR cannot wait for the silence of a fast record.
+        50_000_000 if fast() && tb <= FAST_TB && !CH2.load(Relaxed) => FAST_FS,
+        _ => fs,
+    }
 }
 
-/// Samples on the screen at timebase `tb` of a record taken at `fs`. At
-/// 66.7 MS/s rounded (100 ns/div: 67 for 66.7), else as the stock.
+/// Samples on the screen at timebase `tb` of a record taken at `fs`: rounded
+/// at a rate other than the table's, else as the stock.
 #[inline(never)]
 #[cfg_attr(target_os = "none", link_section = ".text.a2.scope_tb_span")]
 fn tb_span(tb: usize, fs: u32) -> u64 {
     let (fs_tb, num, den, ppp) = TB[tb];
     let screen = (num * COLS as u32 / den / ppp).max(2) as u64;
-    let r = if fs == FAST_FS { fs_tb as u64 / 2 } else { 0 };
+    let r = if fs != fs_tb { fs_tb as u64 / 2 } else { 0 };
     (screen * fs as u64 + r) / fs_tb.max(1) as u64
 }
 
@@ -309,10 +315,14 @@ struct Ring {
     /// The raw ring had wrapped when `halt` stopped it (`pos` after the
     /// stop: the disable itself sets TCIF4).
     wrap: bool,
-    /// The raw samples are in two halves (66.7 MS/s).
+    /// The raw samples are in two halves (100 MS/s).
     fast: bool,
     /// `fast_lost`: not a record.
     lost: bool,
+    /// The last silence (100 MS/s): its begin and end (DWT), the record over.
+    quiet: (u32, u32, bool),
+    /// The sampling was stopped in the silence.
+    cut: bool,
     /// Newest raw samples to drop: `halt` stopped a record at
     /// DMM_QUIET_FS or faster while the DMA wrote it: `halt`'s own register
     /// accesses hold the last reads up.
@@ -323,7 +333,7 @@ struct Ring {
 }
 
 #[link_section = ".sram_bss"]
-static mut RING: Ring = Ring { pk: false, raw: false, rd: 0, t: 0, off: 0, cap: 0, wrap: false, tail: 0, head: 0, fast: false, lost: false };
+static mut RING: Ring = Ring { pk: false, raw: false, rd: 0, t: 0, off: 0, cap: 0, wrap: false, tail: 0, head: 0, fast: false, lost: false, quiet: (0, 0, false), cut: false };
 
 fn rg() -> &'static mut Ring {
     // SAFETY: main loop only, no reference kept across calls.
@@ -382,9 +392,10 @@ pub const SDIV: [f32; 30] = [
     1e-3, 2e-3, 5e-3, 10e-3, 20e-3, 50e-3, 100e-3, 200e-3, 500e-3, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0,
 ];
 const TB: [(u32, u32, u32, u32); 30] = [
-    (200_000_000, 1, 1, 20),
-    (200_000_000, 1, 1, 10),
-    (200_000_000, 1, 1, 4),
+    // (Stock: 200 MS/s entries, not reachable.)
+    (50_000_000, 1, 1, 80),
+    (50_000_000, 1, 1, 40),
+    (50_000_000, 1, 1, 16),
     (50_000_000, 1, 1, 8),
     (50_000_000, 1, 1, 4),
     (50_000_000, 5, 4, 2),
@@ -418,10 +429,11 @@ const TB: [(u32, u32, u32, u32); 30] = [
 ];
 /// User timebase range. Stock `SCOPE_TB_USER_MIN`/`MAX` = 3..29 (100 ns/div ..
 /// 50 s/div, `scope_gen_ui_v2_6.h:522`/`523`; label list `scope_sdiv[30]`
-/// `:494`). opendm40 now matches the full range: 3..29. In YT (non-roll) mode the
+/// `:494`). opendm40 adds 50, 20 and 10 ns/div (100 MS/s: 50, 20 and 10 samples
+/// a screen, drawn through sin(x)/x): 0..29. In YT (non-roll) mode the
 /// stock caps the index at 24 (1 s/div, `SCOPE_TB_YT_MAX`, `:524`); 22..29
 /// (200 ms .. 50 s/div) run in roll mode when Roll is on.
-pub const TB_MIN: usize = 3;
+pub const TB_MIN: usize = 0;
 pub const TB_MAX: usize = 29;
 /// Highest index usable in YT (non-roll) mode: 1 s/div (stock `SCOPE_TB_YT_MAX`).
 pub const TB_YT_MAX: usize = 24;
@@ -444,6 +456,10 @@ pub fn zoom_holds(tb: usize, fs: u32, n: u32) -> bool {
 /// The fastest timebase from `lo` whose screen holds `ZOOM_MIN` samples of
 /// a record taken at `fs` (the window grows with the timebase index).
 pub fn zoom_floor(lo: usize, fs: u32) -> usize {
+    // From 50 MS/s every timebase's window is whole samples.
+    if fs >= 50_000_000 {
+        return lo;
+    }
     (lo..TB_MAX).find(|&t| zoom_holds(t, fs, ZOOM_MIN)).unwrap_or(TB_MAX)
 }
 
@@ -544,7 +560,7 @@ pub fn gen_lag() -> i32 {
     GEN_LAG.load(core::sync::atomic::Ordering::Relaxed)
 }
 
-/// `gen_lag` for a record at 66.7 MS/s (`fast`) or another rate.
+/// `gen_lag` for a record at 100 MS/s (`fast`) or another rate.
 fn lag(fast: bool) -> i32 {
     gen_lag() - if fast { FAST_LAG } else { 0 }
 }
@@ -1547,7 +1563,7 @@ impl Scope {
             }
             true
         };
-        // Roll on: full 3..29 (22.. rolls). Roll off: YT only, capped at 24
+        // Roll on: full 0..29 (22.. rolls). Roll off: YT only, capped at 24
         // (1 s/div). Single never rolls (one linear record), so it is capped at
         // the YT maximum too: at 2..50 s/div a full linear record would take
         // 21..532 s with nothing drawn until it completes.
@@ -1671,10 +1687,8 @@ impl Scope {
             modify32(TIM1, 1, 0);
             w32(TIM8 + 0x08, 0); // no longer started by TIM1
             w32(TIM1 + 0x04, 0);
-            if rg().fast {
-                w32(S2, 0); // with stream 4
-                while r32(S2) & 1 != 0 {}
-            }
+            w32(S2, 0); // with stream 4
+            while r32(S2) & 1 != 0 {}
             modify32(TIM8, 1, 0);
             w32(S4, 0);
             w32(S3, 0);
@@ -1683,7 +1697,7 @@ impl Scope {
         if live {
             let wr = self.raw_wr();
             rg().wrap = tc || wr < wr0;
-            rg().tail = if moves { TAIL } else { 0 };
+            rg().tail = if moves || rg().cut { TAIL } else { 0 };
             if rg().fast && self.hw_mode {
                 self.fast_lost();
             }
@@ -1943,7 +1957,25 @@ impl Scope {
         if rg().fast { HEAD_FAST } else { HEAD_HW }
     }
 
-    /// The 66.7 MS/s option on / off. The record in flight is dropped (its
+    /// The DMM channel on / off, `page`: on the page whose stream reads it
+    /// (DMM + Scope has none). With the stream the fast option samples at
+    /// 50 MS/s, so the record is started again.
+    #[inline(never)]
+    pub fn set_ch2(&mut self, on: bool, page: bool) {
+        self.ch2_on = on;
+        let on = on && page;
+        if on != CH2.load(Relaxed) {
+            if self.s.run && !self.wave && fast() {
+                self.halt();
+            }
+            CH2.store(on, Relaxed);
+            if !self.wave {
+                self.screen = tb_span(self.s.tb, tb_fs(self.s.tb)) as usize;
+            }
+        }
+    }
+
+    /// The 100 MS/s option on / off. The record in flight is dropped (its
     /// rate is not the new one); a stored one keeps its own. The caller
     /// applies the settings again (the screen's samples change).
     #[inline(never)]
@@ -2104,7 +2136,7 @@ impl Scope {
         }
         // Slow rates: the DMA fills the staging ring, the polls pack it.
         let pk = fs <= PK_FS;
-        *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false, tail: 0, head: 0, fast, lost: false };
+        *rg() = Ring { pk, raw: !pk, rd: 0, t: 0, off: 0, cap: 0, wrap: false, tail: 0, head: 0, fast, lost: false, quiet: (0, 0, false), cut: false };
         if pk {
             // Coded blocks for the long captures only (Single / DIGitize,
             // roll): the running frames' records fit the packed ring, and
@@ -2115,7 +2147,7 @@ impl Scope {
         let (p, q) = self.rec_split();
         self.rec = if fast { FAST_CAP } else { lin_len(fs).max(p + q) };
         let buf = unsafe { core::ptr::addr_of!(DMA.buf) } as u32 + if pk { 2 * STG0 as u32 } else { 0 };
-        let k_lin = crate::dlog::scope_stale_head(fs);
+        let k_lin = if fast { FAST_PRE } else { crate::dlog::scope_stale_head(fs) };
         unsafe {
             w32(LIFCR, 0x3D << 22);
             w32(HIFCR, 0x3D);
@@ -2139,10 +2171,13 @@ impl Scope {
             if fast {
                 w32(LIFCR, 0x3D << 16);
                 w32(TIM8 + 0x2C, FAST_T - 1);
+                w32(TIM8 + 0x34, 1);
                 w32(TIM1 + 0x38, FAST_C2);
                 w32(TIM1 + 0x18, 6 << 12);
                 w32(TIM1 + 0x20, 1 << 12 | 1 << 4);
             }
+            // The ADC clock's pin (PC6) a step slower at 100 MS/s.
+            modify32(GPIOC + 0x08, 3 << 12, if fast { 2 } else { 3 } << 12);
             w32(TIM8 + 0x0C, 0);
             w32(S4 + 0x08, GPIOB_IDR);
             // Roll from 200 ms/div (TB_ROLL) when Roll is on, except in Single,
@@ -2278,6 +2313,21 @@ impl Scope {
             if r32(TIM8) & 1 == 0 {
                 w32(TIM8, 1);
                 ADC_SW.store(ADC_SW.load(Relaxed) + 1, Relaxed);
+            }
+            // 100 MS/s: the CPU, the display's bus and the interrupts stand
+            // still for a linear record (0.38 ms).
+            if fast && hw {
+                let pre = hwtrig::pre_for(self.rec_split().0, WIN) + rg().head + 8;
+                // (Whole TIM1 periods from its start, and FAST_ARM cycles.)
+                self.hw.arm_at(d_en.wrapping_add((pre as u32 / 2 + 1) * 2 * FAST_T + FAST_ARM));
+                let (_, e, done) = hwtrig::HwTrig::quiet_wait(crate::clock::HCLK_HZ / 500);
+                rg().quiet = (d_en, e, done);
+            }
+            if fast && !ring {
+                core::arch::asm!("cpsid i", options(nomem, nostack));
+                let n = (self.rec + self.lin_pre + 8) as u32 * FAST_T;
+                while r32(DWT_CYCCNT).wrapping_sub(d_en) < n {}
+                core::arch::asm!("cpsie i", options(nomem, nostack));
             }
             self.t_step = step as f32;
             let c0 = ccr4 * (psc + 1) + self.lin_pre as u32 * step;
@@ -2534,6 +2584,20 @@ impl Scope {
     /// Hardware-trigger acquisition in flight: arm after the pre-trigger part,
     /// then wait for TIM2 to gate TIM1 off (Done) or for the Auto timeout.
     fn hw_poll(&mut self, now: u64) -> Option<Frame<'static>> {
+        if rg().fast && self.hw.is_armed() && !rg().quiet.2 {
+            // 100 MS/s: as `start`, 2 ms at a time (Single, whose record is
+            // never taken again: 20 ms, so that the edge seldom falls
+            // between two silences). At the deadline the whole
+            // ring is taken again in silence first.
+            let end = now >= self.deadline;
+            let max = crate::clock::HCLK_HZ / if self.s.mode == TrigMode::Single { 50 } else { 500 };
+            rg().quiet = hwtrig::HwTrig::quiet_wait(if end { FAST_CAP as u32 * FAST_T + 1000 } else { max });
+            if end && !rg().quiet.2 {
+                // Stop here: the accesses below would hold the last reads up.
+                unsafe { w32(TIM1, 0) };
+                rg().cut = true;
+            }
+        }
         let Some((wr, wrapped)) = self.pos(now) else {
             self.halt();
             return None;
@@ -2614,6 +2678,19 @@ impl Scope {
             Status::Done => {
                 let span = self.halt_span(now);
                 let (off, len) = self.hw_trim(span);
+                // 100 MS/s, the edge late: the samples before it are from
+                // before the silence. Taken again, but for Single (the edge
+                // may be the only one) and after 20 in a row.
+                let (qb, qe, _) = rg().quiet;
+                if rg().fast && self.s.mode != TrigMode::Single && qe.wrapping_sub(qb) < (len as u32 + 16) * FAST_T {
+                    let k = FAST_NOISY.load(Relaxed);
+                    FAST_NOISY.store(k + 1, Relaxed);
+                    if k < 20 {
+                        self.stored_valid = false;
+                        return None;
+                    }
+                }
+                FAST_NOISY.store(0, Relaxed);
                 let post_n = self.hw_post();
                 if len < self.screen + WIN || len < post_n + pre {
                     // Cannot happen after `arm` (pre + post samples written),

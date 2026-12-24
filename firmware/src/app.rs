@@ -936,6 +936,7 @@ impl App {
             self.host_scope = false;
         }
         self.view = v;
+        self.scope.set_ch2(self.ch2.on, v == View::Scope);
         self.update_rails(clk);
         self.redraw = true;
     }
@@ -2421,7 +2422,7 @@ impl App {
         p[6] |= (sc.hpos as u32 + 1) << 18 | (sc.vzoom.min(2) as u32) << 28;
         // Scope page: colour, brightness, tap-step mode (p[1] bits 17..29),
         // drag mode, swipes, persistence, pressed feedback, grid intensity
-        // (p[11] bits 1..6, 12..15), 66.7 MS/s (bit 7); 0 = default
+        // (p[11] bits 1..6, 12..15), 50 MS/s only (bit 7); 0 = default
         // everywhere.
         let (mut p1, mut p11) = (p[1], p[11]);
         self.sp_persist(&mut p1, &mut p11);

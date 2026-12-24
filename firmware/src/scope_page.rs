@@ -3248,7 +3248,7 @@ impl App {
         *p1 |= su::tap_code(s.tap_mode) << 28;
         *p11 |= (s.swipes as u32) << 3 | (s.persist as u32 & 3) << 4 | (!s.press_fx as u32) << 6;
         *p11 |= ((s.grid.min(100) as u32 / 10) ^ 5) << 12;
-        *p11 |= (scope::fast() as u32) << 7;
+        *p11 |= (!scope::fast() as u32) << 7;
     }
 
     /// Extension words (persist::W_SCOPE_EXT..): [0] math flags / indices,
@@ -3328,7 +3328,7 @@ impl App {
         self.sp.ch1_off = p[3] >> 13 & 1 != 0;
         self.ch2.pos = (p[5] as u16 as i16).clamp(-392, 392);
         self.scope.ch2_pos = self.ch2.pos;
-        self.scope.ch2_on = self.ch2.on;
+        self.scope.set_ch2(self.ch2.on, self.view == View::Scope);
         st.runt_row = dd.runt_row + (p[3] >> 16) as u16 as i16 as i32;
         st.pwidth = if p[4] == 0 { dd.pwidth } else { f32::from_bits(p[4]) };
         self.scope.apply(st, 0);
@@ -3341,7 +3341,7 @@ impl App {
         s.swipes = p11 >> 3 & 1 != 0;
         s.persist = (p11 >> 4 & 3) as u8;
         s.press_fx = p11 >> 6 & 1 == 0;
-        scope::restore_fast(p11 >> 7 & 1 != 0);
+        scope::restore_fast(p11 >> 7 & 1 == 0);
         s.grid = (((p11 >> 12 & 0xF) ^ 5).min(10) * 10) as u8;
         s.tap_mode = su::tap_decode(p1 >> 28);
     }

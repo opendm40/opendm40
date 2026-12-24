@@ -937,7 +937,7 @@ fn nums<const N: usize>(a: &[u8]) -> [u32; N] {
 ///   level (TRIG:LEV) on its scale; turns CH2 on; docs/scope-gen-channel.md)
 ///   CHANnel1:OFFSet <V> (the vertical position as a voltage added to the
 ///   signal: positive moves the trace up)   ACQuire:SRATe? (S/s; stopped:
-///   the stored record's rate)   ACQuire:FAST ON|OFF (66.7 MS/s in place of 50)
+///   the stored record's rate)   ACQuire:FAST ON|OFF (100 MS/s at 10 .. 50 ns/div)
 ///   RUN  STOP  SINGle   DIGitize (one acquisition with the current sweep,
 ///   then STOP)   TRIGger:STATus? (STOP|WAIT|AUTO|TD|RUN)
 ///   SCOPe:MEASure:VPP|VAVG|VRMS|FREQ?
@@ -1001,10 +1001,10 @@ pub enum Cmd {
     Digitize,
     ChOffs(Option<f32>),
     AcqSrate,
-    /// ACQuire:FAST: 66.7 MS/s in place of 50 (scope::fast).
+    /// ACQuire:FAST: 100 MS/s in place of 50 (scope::fast).
     AcqFast(Option<bool>),
     /// DBG:ADCPH <0..3>: the scope ADC clock's phase against the reads, of the
-    /// rate in use at the fast timebases (50 or 66.7 MS/s: 0..2).
+    /// rate in use at the fast timebases (50 or 100 MS/s: 0, 1).
     #[cfg_attr(not(feature = "dbg-dev"), allow(dead_code))]
     DbgAdcPh(Option<u32>),
     /// Debug: sample the DAC output pin PA4 with the MCU ADC.

@@ -128,7 +128,7 @@ print("  region A2 free   = %d bytes (0x%08x..0x%08x used, zero-wait below the m
 if a2free < 2048:
     open(sys.argv[3] + '/regiona2.warn', 'w').write('%d\n' % a2free)
 bfree = 0x08080000 - syms['__b_end']
-print("  region B free    = %d bytes (zero-wait flash below 0x08080000; link fails below 8 KiB)" % bfree)
+print("  region B free    = %d bytes (zero-wait flash below 0x08080000; link fails below 8 KiB, --dev 4 KiB)" % bfree)
 if bfree < 16384:
     # Repeated as a banner at the very end of build.sh (target/native/regionb.warn).
     open(sys.argv[3] + '/regionb.warn', 'w').write('%d\n' % bfree)

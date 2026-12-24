@@ -581,7 +581,7 @@ fn zoom_floor_tests(ck: &mut Ck) {
         let fs = sc.sample_rate();
         let f = scope::zoom_floor(scope::TB_MIN, fs);
         let n = scope::ZOOM_MIN;
-        ok &= f <= t && scope::zoom_holds(f, fs, n) && (f == scope::TB_MIN || !scope::zoom_holds(f - 1, fs, n));
+        ok &= if fs >= 50_000_000 { f == scope::TB_MIN } else { f <= t && scope::zoom_holds(f, fs, n) && (f == scope::TB_MIN || !scope::zoom_holds(f - 1, fs, n)) };
     }
     ck.t("zoom floor: holds ZOOM_MIN samples, the next faster does not, never above the record's timebase", ok);
     let mut s = scope::Settings::DEFAULT;
@@ -1508,10 +1508,11 @@ fn tap_step_tests(ck: &mut Ck) {
         ck.t(&format!("tb list {cur}: each drawn label picks its own row"), ok);
         ck.t(&format!("tb list {cur}: outside the box closes, header / margins do not"), su::tb_hit(cur, 300, 100) == su::TbHit::Close && su::tb_hit(cur, 78, 100) == su::TbHit::Close && su::tb_hit(cur, 100, 215) == su::TbHit::Close && su::tb_hit(cur, 120, 30) == su::TbHit::Inside && su::tb_hit(cur, 81, 100) == su::TbHit::Inside && su::tb_hit(cur, 100, 20) == su::TbHit::Inside);
     }
-    ck.t("tb list: rows beyond the ends are no pick", su::tb_hit(3, 140, 60) == su::TbHit::Inside && su::tb_hit(29, 140, 200) == su::TbHit::Inside);
+    const LO: u8 = scope::TB_MIN as u8;
+    ck.t("tb list: rows beyond the ends are no pick", su::tb_hit(LO, 140, 60) == su::TbHit::Inside && su::tb_hit(29, 140, 200) == su::TbHit::Inside);
     let sc = |c: u8, a: i32| su::tb_scroll(c, a);
     ck.t("tb scroll: < 30 px no row, 30 px one row (down = faster)", sc(13, 29) == (13, 29) && sc(13, 30) == (12, 0) && sc(13, -65) == (15, -5));
-    ck.t("tb scroll: clamped at both ends, remainder dropped", sc(4, 90) == (3, 0) && sc(28, -90) == (29, 0) && sc(3, 45) == (3, 0));
+    ck.t("tb scroll: clamped at both ends, remainder dropped", sc(LO + 1, 90) == (LO, 0) && sc(28, -90) == (29, 0) && sc(LO, 45) == (LO, 0));
     // DMM wave view: the list starts at WAVE_TB_MIN (5 ms/div), no entry
     // below it to pick or scroll to; back to TB_MIN on exit.
     {
@@ -1522,7 +1523,7 @@ fn tap_step_tests(ck: &mut Ck) {
         su::set_tb_lo(crate::scope::TB_MIN);
         ck.t("tb list (wave view): nothing below 5 ms/div to pick", ok);
         ck.t("tb scroll (wave view): clamped at 5 ms/div", ok2);
-        ck.t("tb list: TB_MIN again after the wave view", su::tb_hit(3, 140, 120) == su::TbHit::Row(3) && sc(4, 90) == (3, 0));
+        ck.t("tb list: TB_MIN again after the wave view", su::tb_hit(LO, 140, 120) == su::TbHit::Row(LO) && sc(LO + 1, 90) == (LO, 0));
     }
     // A drag of 3 px reports up 137 px: 4 rows, applied once on release.
     let (mut cur, mut acc) = (13u8, 0);

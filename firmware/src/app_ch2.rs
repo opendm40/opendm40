@@ -220,7 +220,7 @@ impl App {
             }
         }
         self.ch2.on = on;
-        self.scope.ch2_on = on;
+        self.scope.set_ch2(on, self.view == View::Scope);
         if !on {
             crate::scope_ui::graph().c2 = [crate::scope_ui::EMPTY; crate::scope_ui::NCOL];
         }

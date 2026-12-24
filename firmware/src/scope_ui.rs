@@ -3357,7 +3357,7 @@ pub struct PopVals {
     pub meas: [u8; crate::scope_meas::MAX_SEL],
     pub meas_n: u8,
     pub roll: bool,
-    /// The 66.7 MS/s option (scope::fast).
+    /// The 100 MS/s option (scope::fast).
     pub fast: bool,
     /// 0 OFF 1 MIN 2 1S 3 INF.
     pub persist: u8,
@@ -3615,7 +3615,7 @@ pub fn draw_mf(tab: u8, v: &PopVals) {
             }
             option_list(rect(24, 81, 88, 24), pc, &[crate::tr!("On"), crate::tr!("Off")], 44, if v.roll { 0 } else { 1 });
             // opendm40: the highest sample rate (scope::fast).
-            option_list(FAST_LIST, pc, &["50", "66.7"], 44, v.fast as usize);
+            option_list(FAST_LIST, pc, &["50", "100"], 44, v.fast as usize);
             option_list(rect(24, 125, 176, 24), pc, &[crate::tr!("OFF"), "MIN", "1S", "INF"], 44, v.persist as usize);
             mf_display_values(v);
             // opendm40: the computed generator trace.
@@ -3759,7 +3759,7 @@ pub enum MfHit {
     Clear,
     Default,
     Roll(bool),
-    /// The highest sample rate, true = 66.7 MS/s.
+    /// The highest sample rate, true = 100 MS/s.
     Fast(bool),
     Persist(u8),
     Bright,

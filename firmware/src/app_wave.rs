@@ -148,7 +148,7 @@ impl App {
     pub(super) fn wave_channel(&mut self, clk: &mut Clock, ch1: bool) {
         let on = ch1 && self.ch2_why().is_none();
         self.ch2.on = on;
-        self.scope.ch2_on = on;
+        self.scope.set_ch2(on, self.view == View::Scope);
         if ch1 {
             self.sp.ch1_off = false;
         }

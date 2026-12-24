@@ -356,6 +356,10 @@ impl HwTrig {
             // CNT = 0 < CCR2: the gate stays open until the post count ends.
             // Set here, not in `arm`, which runs inside the record.
             w32(TIM2_CCMR1, CCMR1_PWM1);
+            // The end of the post count pends TIM2's interrupt (never enabled in
+            // the NVIC): `quiet_wait` sees it without a bus access.
+            w32(TIM2 + 0x0C, 1 << 2);
+            w32(0xE000_E280, 1 << 28);
             // CH1 capture enable; rising trigger = falling PA15 edge (CC1P = 1).
             w32(TIM2_CCER, 1 | if rising { 1 << 1 } else { 0 });
             w32(TIM1_SMCR, TIM1_SMCR_GATED_BY_TIM2);
@@ -388,6 +392,56 @@ impl HwTrig {
     pub fn fired(&mut self) -> bool {
         self.fired = self.fired || (self.armed && unsafe { r32(TIM2_CR1) } & 1 != 0);
         self.fired
+    }
+
+    /// `arm` at the core cycle `at`, exactly (interrupts off, no other bus
+    /// access before): at some places in the sampling the write costs the
+    /// DMA a request.
+    #[inline(never)]
+    pub fn arm_at(&mut self, at: u32) {
+        unsafe {
+            core::arch::asm!("cpsid i", options(nomem, nostack));
+            while (at.wrapping_sub(r32(0xE000_1004)) as i32) > 80 {}
+            core::arch::asm!(
+                "ldr {n}, [{c}]",
+                "subs {n}, {at}, {n}",
+                "it mi",
+                "movmi {n}, #0",
+                "cmp {n}, #95",
+                "it hi",
+                "movhi {n}, #95",
+                "adr {a}, 2f",
+                "sub {a}, {a}, {n}, lsl #1",
+                "orr {a}, {a}, #1",
+                "bx {a}",
+                ".balign 4",
+                ".rept 96",
+                "nop",
+                ".endr",
+                "2:",
+                "str {v}, [{p}]",
+                "cpsie i",
+                n = out(reg) _, a = out(reg) _, at = in(reg) at, c = in(reg) 0xE000_1004u32,
+                v = in(reg) SMCR_TS_TI1FP1 | 6, p = in(reg) TIM2_SMCR,
+            );
+        }
+        self.armed = true;
+        self.fired = false;
+    }
+
+    /// Stand still, interrupts off, until the record's post count is over or
+    /// `max` core cycles are; only the core's own registers are read.
+    /// Returns when it began and ended (DWT) and whether the count is over.
+    #[inline(never)]
+    pub fn quiet_wait(max: u32) -> (u32, u32, bool) {
+        unsafe {
+            core::arch::asm!("cpsid i", options(nomem, nostack));
+            let t = r32(0xE000_1004);
+            while r32(0xE000_1004).wrapping_sub(t) < max && r32(0xE000_E200) & 1 << 28 == 0 {}
+            let r = (t, r32(0xE000_1004), r32(0xE000_E200) & 1 << 28 != 0);
+            core::arch::asm!("cpsie i", options(nomem, nostack));
+            r
+        }
     }
 
     /// Where the engine is. Once armed this reads TIM2: in a fast record call

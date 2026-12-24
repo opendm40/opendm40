@@ -175,11 +175,11 @@ fn main() {
         }
     }
     t("comparator record: rec samples, edge at pre_for, window inside", bad_layout == 0);
-    // 66.7 MS/s (scope.rs FAST_CAP samples, the post count rounded down to
+    // 100 MS/s (scope.rs FAST_CAP samples, the post count rounded down to
     // even, a TIM1 period being two samples): the same window rules.
     let rec = 38_208;
     let mut bad = 0;
-    for screen in [67usize, 133, 333, 667, 1333, 3333, 6667, 13_333, 33_333] {
+    for screen in [10usize, 20, 50, 100, 500, 5000] {
         for hpos in 0..=400usize {
             let pre = screen * hpos / 400;
             let post = screen - pre;
@@ -192,7 +192,7 @@ fn main() {
             }
         }
     }
-    t("comparator record at 66.7 MS/s: window inside", bad == 0);
+    t("comparator record at 100 MS/s: window inside", bad == 0);
     // A record shorter than the screen + slack falls back to post_for.
     t("comparator record: post_for floor", hwtrig::post_rec(1000, 500, 500, win) == hwtrig::post_for(500, win));
     let (n, bad) = unsafe { (N, BAD) };
@@ -212,7 +212,7 @@ fn packed() {
     let p = raw.as_mut_ptr() as *mut u8;
     pack10::pack_in_place(p, n);
     t("pack10: every code back after the in-place pack", (0..n).all(|i| pack10::get(p, i) == d[i]));
-    // The 66.7 MS/s record's two halves, at the tightest place (scope.rs
+    // The 100 MS/s record's two halves, at the tightest place (scope.rs
     // FAST_A = samples / 4, a 32-byte gap): the codes in order.
     let (m, a) = (n / 2, n / 4);
     let b = a + 2 * m + 32;

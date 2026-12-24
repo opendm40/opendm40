@@ -103,7 +103,6 @@ pub fn at<S: crate::pack10::Src + ?Sized>(src: &S, p: f32) -> f32 {
 /// `at(src, off + shift + i * n / 400)` x `mul`, clamped to 10-bit codes
 /// (shift > -4). The fractions repeat every 8 columns when n is a multiple
 /// of 50 (every live timebase), and so do the weights.
-#[cfg_attr(target_os = "none", link_section = ".text.a2.sinc_trace")]
 #[inline(never)]
 pub fn trace<S: crate::pack10::Src + ?Sized>(src: &S, off: usize, n: usize, shift: f32, mul: f32, out: &mut [u16; 400]) {
     let last = src.len() as i32 - 1;
