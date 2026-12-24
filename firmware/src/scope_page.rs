@@ -918,12 +918,9 @@ impl App {
                 lo = r1.min(r2);
                 hi = r1.max(r2);
             } else if n >= 2 {
-                // Fewer samples than columns (fast timebases, <= 1 us/div
-                // with the 50 MS/s record): band-limited sin(x)/x
-                // interpolation (UF-41, src/sinc.rs Lanczos-3) instead of
-                // straight lines between the samples.
-                let p = i as f32 * (n - 1) as f32 / (scope::COLS - 1) as f32;
-                let r = (r0 + slope * crate::sinc::at(&f.data, p)) as i32;
+                // Fewer samples than columns (fast timebases): band-limited
+                // sin(x)/x interpolation (UF-41), done by App::scope_poll.
+                let r = (r0 + slope / crate::scope_wav::SUB as f32 * crate::scope_wav::screen()[i] as f32) as i32;
                 lo = r;
                 hi = r;
             } else {
@@ -1159,8 +1156,8 @@ impl App {
                 ((i * n / scope::COLS) as f64, ((i + 1) * n / scope::COLS).max(i * n / scope::COLS + 1) as f64)
             } else {
                 // Fewer samples than columns: the column's own time span.
-                let k = (n - 1) as f64 / (scope::COLS - 1) as f64;
-                (i as f64 * k, (i as f64 + 1.0) * k)
+                let k = n as f64 / scope::COLS as f64;
+                (i as f64 * k + f.shift as f64, (i as f64 + 1.0) * k + f.shift as f64)
             };
             let (lo, hi) = g.span(off as f64 + a, off as f64 + b);
             let (r1, r2) = (row(lo), row(hi));

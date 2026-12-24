@@ -130,6 +130,35 @@ fn main() {
     check("step overshoot", os < 0.15, format!("{:.1} %", os * 100.0));
     println!("step overshoot {:.1} %", os * 100.0);
 
+    // The trigger's crossing between two samples: sines and a band-limited
+    // edge at every phase against the true instant, both slopes.
+    for spp in [5.0f64, 8.0, 20.0, 50.0] {
+        let (mut e, mut sum): (f64, f64) = (0.0, 0.0);
+        for k in 0..100 {
+            let x0 = 20.0 + k as f64 / 100.0; // rising crossing of 512
+            let src: Vec<u16> = (0..60).map(|i| (512.0 + 400.0 * (2.0 * PI * (i as f64 - x0) / spp).sin()).round() as u16).collect();
+            let t = (15..60).find(|&i| i as f64 > x0 - 0.5 && src[i - 1] <= 512 && src[i] > 512).unwrap();
+            let d = t as f64 - sinc::cross(&src, t, 512.0) as f64 - x0;
+            e = e.max(d.abs());
+            sum += d;
+            let inv: Vec<u16> = src.iter().map(|v| 1024 - v).collect();
+            let t = (15..60).find(|&i| i as f64 > x0 - 0.5 && inv[i - 1] >= 512 && inv[i] < 512).unwrap();
+            e = e.max((t as f64 - sinc::cross(&inv, t, 512.0) as f64 - x0).abs());
+        }
+        check(&format!("crossing, sine {spp} samples/period"), e < 0.06, format!("max error {e:.3} samples"));
+        println!("crossing, sine {spp:>4} samples/period: max error {e:.3} samples, mean {:.3}", sum / 100.0);
+    }
+    check("crossing: none", sinc::cross(&[5u16, 6, 7], 1, 100.0) == 0.0 && sinc::cross(&[5u16, 200], 0, 100.0) == 0.0 && sinc::cross(&[5u16, 200], 2, 100.0) == 0.0, String::new());
+
+    // The scope's 400 columns: the shared weights give the same as `at`.
+    let src: Vec<u16> = (0..500).map(|i| (512.0 + 400.0 * (i as f64 * 0.9).sin()) as u16).collect();
+    for (n, off, shift) in [(50usize, 100usize, -0.37f32), (100, 10, -1.99), (250, 150, 0.0), (250, 149, -1.0), (16, 8, -0.5), (333, 60, -1.25)] {
+        let mut out = [0u16; 400];
+        sinc::trace(&src, off, n, shift, 32.0, &mut out);
+        let e = (0..400).map(|i| (out[i] as f32 / 32.0 - sinc::at(&src, off as f32 + shift + (i * n) as f32 / 400.0).clamp(0.0, 1023.0)).abs()).fold(0.0, f32::max);
+        check(&format!("trace n {n} off {off} shift {shift}"), e < 0.1, format!("max difference {e} codes"));
+    }
+
     let (f, c) = unsafe { (FAILS, CASES) };
     println!("cases {c}, failures {f}");
     std::process::exit(if f == 0 { 0 } else { 1 });

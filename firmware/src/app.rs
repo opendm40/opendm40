@@ -2924,18 +2924,27 @@ impl App {
         self.prof[0] = self.prof[0].max(cyc().wrapping_sub(t0) / 200);
         if let Some(f) = polled {
             let n = f.data.len();
-            // The screen columns for WAV:DATA? (scope_wav.rs, SRAM); roll
+            // The screen columns for WAV:DATA? (scope_wav.rs, SRAM), codes x
+            // SUB; fewer samples than columns: the trace as sp_frame draws
+            // it, sin(x)/x (src/sinc.rs) from the record, the trigger's
+            // crossing on its column (Frame::shift); roll
             // (#128): the middle of each column's min / max, 0 where the
             // roll has no data yet.
-            for (i, w) in crate::scope_wav::screen().iter_mut().enumerate().take(if n > 0 { 400 } else { 0 }) {
+            const SUB: u32 = crate::scope_wav::SUB as u32;
+            if (2..400).contains(&n) {
+                let rec = self.scope.record();
+                let (src, off) = rec.offset_of(&f.data).map_or((f.data, 0), |o| (rec, o));
+                crate::sinc::trace(&src, off, n, f.shift, SUB as f32, crate::scope_wav::screen());
+            }
+            for (i, w) in crate::scope_wav::screen().iter_mut().enumerate().take(if n >= 400 { 400 } else { 0 }) {
                 let a = i * n / 400;
                 let b = ((i + 1) * n / 400).max(a + 1).min(n);
                 let sum: u32 = (a..b).map(|i| f.data.at(i) as u32).sum();
-                *w = (sum / (b - a) as u32) as u16;
+                *w = (sum * SUB / (b - a) as u32) as u16;
             }
             if let (0, Some(cols)) = (n, f.cols) {
                 for (w, &(lo, hi)) in crate::scope_wav::screen().iter_mut().zip(cols.iter()) {
-                    *w = if lo == u16::MAX { 0 } else { (lo + hi) / 2 };
+                    *w = if lo == u16::MAX { 0 } else { (lo + hi) * (SUB / 2) as u16 };
                 }
                 // No linear record (rolling; a stopped record zoomed out beyond
                 // its length): no measurements, not the last frame's (#128).
@@ -5717,7 +5726,7 @@ impl App {
                 out.put_bytes(b"#3400");
                 let mut w = [0u8; 400];
                 for (b, c) in w.iter_mut().zip(crate::scope_wav::screen().iter()) {
-                    *b = (*c >> 2) as u8;
+                    *b = (*c / (4 * crate::scope_wav::SUB)) as u8;
                 }
                 out.put_bytes(&w);
                 Some(())
