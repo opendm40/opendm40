@@ -7,6 +7,8 @@ section named after the tag as the release notes; how to cut a release:
 
 ## Unreleased
 
+- **Scope: rare edges in Normal and Single.** After 0.1 s without a trigger the scope missed most edges that came a second or so apart.
+
 ## v0.4.1 (2026-11-06)
 
 A bug-fix release: an update or a restart from the scope or generator page
