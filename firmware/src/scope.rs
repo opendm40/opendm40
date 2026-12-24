@@ -261,7 +261,6 @@ fn tb_fs(tb: usize) -> u32 {
 /// Samples on the screen at timebase `tb` of a record taken at `fs`: rounded
 /// at a rate other than the table's, else as the stock.
 #[inline(never)]
-#[cfg_attr(target_os = "none", link_section = ".text.a2.scope_tb_span")]
 fn tb_span(tb: usize, fs: u32) -> u64 {
     let (fs_tb, num, den, ppp) = TB[tb];
     let screen = (num * COLS as u32 / den / ppp).max(2) as u64;
@@ -1990,7 +1989,6 @@ impl Scope {
     /// rate is not the new one); a stored one keeps its own. The caller
     /// applies the settings again (the screen's samples change).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", link_section = ".text.a2.scope_set_fast")]
     pub fn set_fast(&mut self, on: bool) {
         if on != fast() {
             if self.s.run && !self.wave {
