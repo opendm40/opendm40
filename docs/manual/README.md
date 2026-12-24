@@ -1565,8 +1565,9 @@ shorter); a **Single** capture as many, from 100 ms/div 26 624:
 
 **MF > Display**: **Roll** on / off; **Persist** OFF, MIN, 1S, INF;
 **Brightness** and **Grid** intensity; **GEN trace** on / off.
-**MS/s** 50 or 100: the sample rate up to 50 ns/div (50 while CH2 is drawn). 100 runs the
-ADC above its rated 50 MS/s; readings can shift by a few ADC codes.
+**MS/s** 50 or 100: the sample rate at 10 to 50 ns/div (50 while CH2 is
+drawn). 100 runs the ADC above its rated 50 MS/s; readings can shift by a few
+ADC codes, and a 10 MHz signal reads about 4 % lower.
 
 **GEN trace** (or a tap on the **GEN** title) draws the generator's output
 in cyan (**Color** beside it, a tap: the next one, never CH1's) under CH1, on CH1's position and its own V/div (the **GEN** block's
