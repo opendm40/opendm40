@@ -184,6 +184,8 @@ static FAST_PH: AtomicU32 = AtomicU32::new(0);
 const FAST_ARM: u32 = 2;
 /// Comparator records in a row whose edge came too late in the silence.
 static FAST_NOISY: AtomicU32 = AtomicU32::new(0);
+/// The last comparator record (ms).
+static FAST_EDGE: AtomicU32 = AtomicU32::new(0);
 /// Comparator records dropped, a stream having lost a request (`fast_lost`).
 static FAST_DROP: AtomicU32 = AtomicU32::new(0);
 /// Samples of a half and of the ring / record: half A starts FAST_M / 2
@@ -265,6 +267,12 @@ fn tb_span(tb: usize, fs: u32) -> u64 {
     let screen = (num * COLS as u32 / den / ppp).max(2) as u64;
     let r = if fs != fs_tb { fs_tb as u64 / 2 } else { 0 };
     (screen * fs as u64 + r) / fs_tb.max(1) as u64
+}
+
+/// The fastest timebase from `tb` whose screen has the 16 samples AUTO
+/// measures on.
+pub fn tb_auto(tb: usize) -> usize {
+    (tb..TB_MAX).find(|&t| tb_span(t, tb_fs(t)) >= 16).unwrap_or(TB_MAX)
 }
 
 /// Timer setup for rate `fs`: TIM1 PSC, ARR, CCR4 and the core ticks a
@@ -439,7 +447,7 @@ pub const TB_MAX: usize = 29;
 pub const TB_YT_MAX: usize = 24;
 
 /// Fewest samples of a stopped record a zoomed-in screen may hold
-/// (`Scope::tb_floor`). `zoom_screen` rounds the window down to whole
+/// (`Scope::tb_floor`), below 50 MS/s. `zoom_screen` rounds the window to whole
 /// samples and `sp_frame` stretches them over the 400 columns: a 2.5-sample
 /// window drawn as 2 is 20 % off the s/div label and the X cursors, 12.5
 /// as 12 is 4 %; from 16 the 1-2-5 timebases leave <= 0.8 % (62.5 as 62).
@@ -612,7 +620,7 @@ pub struct Frame<'a> {
     pub trig: Option<usize>,
     pub fs: u32,
     /// Fewer samples than columns: column i shows the record at sample
-    /// i * len / COLS + shift of `data` (-2 < shift <= 0), which puts the
+    /// i * len / COLS + shift of `data` (-3 < shift < 2), which puts the
     /// trigger level's crossing, between two samples, on the trigger column.
     pub shift: f32,
     #[allow(dead_code)] // frame counter, not read by the firmware
@@ -693,8 +701,11 @@ pub struct Scope {
     log_settle: bool,
     stored_len: usize,
     stored_trig: Option<usize>,
-    /// `Frame::shift` of the stored record.
-    stored_shift: f32,
+    /// The screen's centre less `stored_anchor`, samples (the trigger's
+    /// crossing lies between two samples, a pan may end between two).
+    stored_frac: f32,
+    /// The stored trigger's crossing, samples before `stored_trig`.
+    stored_d: f32,
     stored_anchor: usize,
     stored_fs: u32,
     /// Timebase the stored record was captured at (a stopped zoom changes
@@ -1180,7 +1191,8 @@ impl Scope {
 
             stored_len: 0,
             stored_trig: None,
-            stored_shift: 0.0,
+            stored_frac: 0.0,
+            stored_d: 0.0,
             stored_anchor: 0,
             stored_fs: 0,
             stored_tb: 0,
@@ -1963,15 +1975,14 @@ impl Scope {
     #[inline(never)]
     pub fn set_ch2(&mut self, on: bool, page: bool) {
         self.ch2_on = on;
-        let on = on && page;
-        if on != CH2.load(Relaxed) {
-            if self.s.run && !self.wave && fast() {
+        let fs = tb_fs(self.s.tb);
+        CH2.store(on && page, Relaxed);
+        // Only a record whose rate changes; BUF may be the log's or lent.
+        if tb_fs(self.s.tb) != fs && !self.wave {
+            if self.s.run && !self.log && !self.lent {
                 self.halt();
             }
-            CH2.store(on, Relaxed);
-            if !self.wave {
-                self.screen = tb_span(self.s.tb, tb_fs(self.s.tb)) as usize;
-            }
+            self.screen = tb_span(self.s.tb, tb_fs(self.s.tb)) as usize;
         }
     }
 
@@ -2000,16 +2011,23 @@ impl Scope {
     /// A frame of the stored record: the screen from `start`.
     fn frame(&mut self, start: usize, trig: Option<usize>) -> Option<Frame<'static>> {
         self.seq = self.seq.wrapping_add(1);
-        self.stored_shift = self.trig_shift(start, trig);
-        Some(Frame { data: self.rec_view().sub(start, start + self.screen), cols: None, trig, fs: self.sample_rate(), shift: self.stored_shift, seq: self.seq })
+        let (round, d) = self.trig_shift(start, trig);
+        let shift = round - d;
+        // The anchor is the trigger's sample or the screen's middle.
+        let c = (start as f32 - self.stored_anchor as f32) + shift;
+        let (a, b) = (c + self.s.hpos as f32 * self.screen as f32 / COLS as f32, c + self.screen as f32 / 2.0);
+        let f = if a.abs() < b.abs() { a } else { b };
+        self.stored_frac = if f.abs() <= 2.0 { f } else { 0.0 };
+        self.stored_d = d;
+        Some(Frame { data: self.rec_view().sub(start, start + self.screen), cols: None, trig, fs: self.sample_rate(), shift, seq: self.seq })
     }
 
-    /// `Frame::shift` of the screen from `start`: the crossing's fraction of
-    /// a sample before `trig`, and the trigger position's rounding to a
-    /// sample. 0: untriggered, the wave view.
+    /// `Frame::shift` of the screen from `start` in two parts: the trigger
+    /// position's rounding to a sample less the crossing's fraction of a
+    /// sample before `trig`. 0: untriggered, the wave view.
     #[inline(never)]
-    fn trig_shift(&self, start: usize, trig: Option<usize>) -> f32 {
-        let Some(t) = trig.filter(|_| !self.wave) else { return 0.0 };
+    fn trig_shift(&self, start: usize, trig: Option<usize>) -> (f32, f32) {
+        let Some(t) = trig.filter(|_| !self.wave) else { return (0.0, 0.0) };
         let d = if self.gen_src() {
             self.stored_gen.map_or(0.0, |g| g.shape.crossing(self.trig_volts(), self.s.rising).map_or(0.0, |ph| g.past(t as u64, ph)))
         } else if self.ch2_src() {
@@ -2022,7 +2040,7 @@ impl Scope {
         } else {
             0.0
         };
-        round - d
+        (round, d)
     }
 
     /// A live MCX frame of the stored record (the screen from `start`): the
@@ -2324,10 +2342,10 @@ impl Scope {
                 rg().quiet = (d_en, e, done);
             }
             if fast && !ring {
-                core::arch::asm!("cpsid i", options(nomem, nostack));
+                let m = hwtrig::irq_off();
                 let n = (self.rec + self.lin_pre + 8) as u32 * FAST_T;
                 while r32(DWT_CYCCNT).wrapping_sub(d_en) < n {}
-                core::arch::asm!("cpsie i", options(nomem, nostack));
+                hwtrig::irq_restore(m);
             }
             self.t_step = step as f32;
             let c0 = ccr4 * (psc + 1) + self.lin_pre as u32 * step;
@@ -2606,7 +2624,8 @@ impl Scope {
         // record that ended stands still. Before that only the deadline of a
         // whole record needs to know whether the edge came.
         let need = rg().head + TAIL + if self.stop_req { self.screen } else { self.rec };
-        let due = now >= self.deadline && (wrapped || wr >= need);
+        // (`cut`: the sampling has stopped, a whole ring of it.)
+        let due = rg().cut || now >= self.deadline && (wrapped || wr >= need);
         let st = if !self.hw.is_armed() || self.hw_still(wr) {
             self.hw.status()
         } else if !due {
@@ -2625,6 +2644,9 @@ impl Scope {
             self.hw.set_enabled(false);
             return None;
         }
+        // Cut with the edge in, its post part not: TIM2 counted on without
+        // samples, the edge is looked for in the record.
+        let st = if rg().cut && st == Status::Done { Status::Fired } else { st };
         let (pre, post) = self.hw_split();
         match st {
             Status::Off => None,
@@ -2645,7 +2667,7 @@ impl Scope {
                 // post part still running (Fired), the trigger kept if a
                 // screen around it is in. Else the timeout waits for a whole
                 // record (`rec` samples, as a triggered one).
-                if (st != Status::Armed && !self.stop_req) || !due {
+                if (st != Status::Armed && !self.stop_req && !rg().cut) || !due {
                     return None;
                 }
                 // Re-read after the stop: the DMA was still running above.
@@ -2668,6 +2690,9 @@ impl Scope {
                     None if self.untrig_ok() => len - self.screen,
                     None => {
                         self.stored_valid = false;
+                        if rg().cut {
+                            self.deadline = 0; // a new wait, in long silences
+                        }
                         return None;
                     }
                 };
@@ -2679,10 +2704,17 @@ impl Scope {
                 let span = self.halt_span(now);
                 let (off, len) = self.hw_trim(span);
                 // 100 MS/s, the edge late: the samples before it are from
-                // before the silence. Taken again, but for Single (the edge
-                // may be the only one) and after 20 in a row.
+                // before the silence. Taken again when another edge will
+                // come soon, at most 20 times in a row: not in Single, nor in
+                // Normal more than 50 ms after the last edge.
                 let (qb, qe, _) = rg().quiet;
-                if rg().fast && self.s.mode != TrigMode::Single && qe.wrapping_sub(qb) < (len as u32 + 16) * FAST_T {
+                let soon = match self.s.mode {
+                    TrigMode::Auto => true,
+                    TrigMode::Normal => (now as u32).wrapping_sub(FAST_EDGE.load(Relaxed)) <= 50,
+                    TrigMode::Single => false,
+                };
+                FAST_EDGE.store(now as u32, Relaxed);
+                if rg().fast && soon && qe.wrapping_sub(qb) < (len as u32 + 16) * FAST_T {
                     let k = FAST_NOISY.load(Relaxed);
                     FAST_NOISY.store(k + 1, Relaxed);
                     if k < 20 {
@@ -2761,32 +2793,34 @@ impl Scope {
     /// Zoom anchor of the stored record (sample index at the screen centre),
     /// None while running or without a stored record. Taken at touch-down so
     /// a pan is relative to it (`pan_from`).
-    pub fn anchor(&self) -> Option<usize> {
+    pub fn anchor(&self) -> Option<f32> {
         if self.s.run || !self.stored_valid || self.stored_len < 2 {
             return None;
         }
         Some(if self.stored_roll {
             // Roll record: newest sample at the right edge.
-            (self.stored_len as u64).saturating_sub(self.zoom_screen(self.s.tb) / 2) as usize
+            (self.stored_len as u64).saturating_sub(self.zoom_screen(self.s.tb) / 2) as f32
         } else {
-            self.stored_anchor
+            self.stored_anchor as f32 + self.stored_frac
         })
     }
 
     /// Stopped: show the stored record panned by `cols` screen columns from
     /// anchor `a0` (positive = the trace follows the finger to the right, so
     /// earlier samples come into view); re-rendered on the next poll.
-    pub fn pan_from(&mut self, a0: usize, cols: i32) {
+    pub fn pan_from(&mut self, a0: f32, cols: i32) {
         if self.anchor().is_none() {
             return;
         }
         let per = self.zoom_screen(self.s.tb) as i64;
         let len = self.stored_len as i64;
-        let a = a0 as i64 - cols as i64 * per / COLS as i64;
+        let x = a0 - cols as f32 * per as f32 / COLS as f32;
+        let a = x as i64;
         // Clamped where the window stops (zoom_frame: start = anchor -
         // per / 2, at most len - per), so a pan back from an end moves at once.
         let (lo, hi) = if per <= len { (per / 2, len - per + per / 2) } else { (0, len - 1) };
         self.stored_anchor = a.clamp(lo, hi) as usize;
+        self.stored_frac = if x >= 0.0 && (lo..hi).contains(&a) { x - a as f32 } else { 0.0 };
         self.stored_roll = false;
         self.zoom_pending = true;
     }
@@ -2808,6 +2842,7 @@ impl Scope {
         if !self.s.run && self.stored_valid {
             if let Some(t) = self.stored_trig {
                 self.stored_anchor = t.min(self.stored_len.saturating_sub(1));
+                self.stored_frac = -self.stored_d;
                 self.stored_roll = false;
                 self.zoom_pending = true;
             }
@@ -3261,8 +3296,10 @@ impl Scope {
                 self.stored_anchor.saturating_sub(want / 2).min(len - want)
             };
             let trig = self.stored_trig.and_then(|t| t.checked_sub(start).filter(|_| t < start + want));
+            // The screen's centre is start + want / 2 + shift, in full.
+            let shift = if self.stored_roll { 0.0 } else { self.stored_frac - 0.5 * (want & 1) as f32 };
             self.seq = self.seq.wrapping_add(1);
-            return Some(Frame { data: self.rec_view().sub(start, start + want), cols: None, trig, fs: self.stored_fs, shift: self.stored_shift, seq: self.seq });
+            return Some(Frame { data: self.rec_view().sub(start, start + want), cols: None, trig, fs: self.stored_fs, shift, seq: self.seq });
         }
         // The screen spans more time than was captured: draw the record at its
         // true scale as per-column min/max (the roll-frame format) with empty
@@ -3409,6 +3446,7 @@ impl Scope {
         let (_, psc, arr, ccr4) = *HW.iter().find(|h| h.0 == self.log_fs).unwrap_or(&HW[0]);
         rg().fast = false;
         unsafe {
+            modify32(GPIOC + 0x08, 3 << 12, 3 << 12); // `start` at 100 MS/s: 2
             w32(LIFCR, 0x3D << 22);
             w32(HIFCR, 0x3D);
             w32(TIM8, 0);

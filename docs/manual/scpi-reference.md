@@ -562,7 +562,7 @@ and `MEASure:POWer?` then give the real power P in W.
 | `GENerator:DISPlay[?]` | `ON` or `OFF` (`1` / `0`): the GEN trace (the generator's output) on the scope page | `1` or `0` | both |
 | `GENerator:SCALe[?]` | V/div of the GEN trace, 0.001 .. 10000 (1-2-5 steps); CHANnel1's V/div until it is set | `+1.000000E+00` | both |
 | `ACQuire:SRATe?` | | Sample rate, S/s: `+5.000000E+07`; stopped, the stored record's, also after a zoom (1 / the record preamble's xinc; the screen preamble's xinc follows the shown timebase) | both |
-| `ACQuire:FAST[?]` | `ON` or `OFF` (`1` / `0`): 100 MS/s in place of 50 at 10 .. 50 ns/div (**MF > Display > MS/s**; above the ADC's rated clock); kept with the settings | `1` or `0` | both |
+| `ACQuire:FAST[?]` | `ON` or `OFF` (`1` / `0`): 100 MS/s in place of 50 at 10 .. 50 ns/div (**MF > Display > MS/s**; above the ADC's rated clock; 50 while CH2 is drawn on the oscilloscope page); kept with the settings | `1` or `0` | both |
 | `SCOPe:MEASure:VPP?` | | Peak-to-peak, V | both |
 | `SCOPe:MEASure:VAVG?` | | Mean, V | both |
 | `SCOPe:MEASure:VRMS?` | | RMS, V | both |

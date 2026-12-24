@@ -191,6 +191,25 @@ const MAX_MISSES: u8 = 3;
 /// `set_enabled(true)` (DBG command) switches it on at run time.
 pub const DEFAULT_ENABLED: bool = false;
 
+/// Interrupts off; PRIMASK as it was, for `irq_restore` (it is set but while
+/// the AD2 stream runs: hy3131::stream::start clears it).
+///
+/// # Safety
+/// `irq_restore` follows.
+#[inline(always)]
+pub unsafe fn irq_off() -> u32 {
+    let m: u32;
+    core::arch::asm!("mrs {}, primask", "cpsid i", out(reg) m, options(nostack));
+    m
+}
+
+/// # Safety
+/// `m` is from `irq_off`.
+#[inline(always)]
+pub unsafe fn irq_restore(m: u32) {
+    core::arch::asm!("msr primask, {}", in(reg) m, options(nostack));
+}
+
 impl HwTrig {
     pub const fn new() -> Self {
         HwTrig {
@@ -400,7 +419,7 @@ impl HwTrig {
     #[inline(never)]
     pub fn arm_at(&mut self, at: u32) {
         unsafe {
-            core::arch::asm!("cpsid i", options(nomem, nostack));
+            let m = irq_off();
             while (at.wrapping_sub(r32(0xE000_1004)) as i32) > 80 {}
             core::arch::asm!(
                 "ldr {n}, [{c}]",
@@ -420,8 +439,8 @@ impl HwTrig {
                 ".endr",
                 "2:",
                 "str {v}, [{p}]",
-                "cpsie i",
-                n = out(reg) _, a = out(reg) _, at = in(reg) at, c = in(reg) 0xE000_1004u32,
+                "msr primask, {m}",
+                m = in(reg) m, n = out(reg) _, a = out(reg) _, at = in(reg) at, c = in(reg) 0xE000_1004u32,
                 v = in(reg) SMCR_TS_TI1FP1 | 6, p = in(reg) TIM2_SMCR,
             );
         }
@@ -435,11 +454,11 @@ impl HwTrig {
     #[inline(never)]
     pub fn quiet_wait(max: u32) -> (u32, u32, bool) {
         unsafe {
-            core::arch::asm!("cpsid i", options(nomem, nostack));
+            let m = irq_off();
             let t = r32(0xE000_1004);
             while r32(0xE000_1004).wrapping_sub(t) < max && r32(0xE000_E200) & 1 << 28 == 0 {}
             let r = (t, r32(0xE000_1004), r32(0xE000_E200) & 1 << 28 != 0);
-            core::arch::asm!("cpsie i", options(nomem, nostack));
+            irq_restore(m);
             r
         }
     }

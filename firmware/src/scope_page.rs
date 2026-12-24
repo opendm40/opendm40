@@ -86,7 +86,7 @@ pub(super) struct Touch {
     cur: ui::Cursors,
     /// Stopped scope: stored-record anchor at the press (pan base), and the
     /// pan so far (px).
-    anchor: Option<usize>,
+    anchor: Option<f32>,
     pan: i32,
     /// The drag's axis (kept until the release): a grabbed marker's own
     /// axis from the press, else decided by the first AXIS_PX of travel.
@@ -3403,7 +3403,8 @@ pub(super) fn autoset_log(out: &mut crate::scpi::Scpi) {
 
 /// First timebase whose s/div exceeds a quarter period (FUN_08033388).
 fn tb_for(period: f32) -> usize {
-    scope::SDIV.iter().position(|&d| period / 4.0 < d).unwrap_or(scope::TB_MAX).clamp(scope::TB_MIN, scope::TB_YT_MAX)
+    let t = scope::SDIV.iter().position(|&d| period / 4.0 < d).unwrap_or(scope::TB_MAX);
+    scope::tb_auto(t).min(scope::TB_YT_MAX)
 }
 
 const _: () = assert!(scope::CAP <= crate::scope_csv::REC_MAX, "scope CSV sized for the record");

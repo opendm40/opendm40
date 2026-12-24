@@ -53,7 +53,7 @@ Stock: `scope_gen_v2_6.h`, `scope_gen_ui_v2_6.h`. opendm40: [`scope.rs`](../src/
 | Item | Status | Notes |
 |---|---|---|
 | Timebase hardware (TIM1/8 psc/arr, DMA) | MATCH | `HW` table = stock `scope_timebase[31]`. |
-| User timebase range | MATCH | `TB_MIN=3`..`TB_MAX=29` = 100 ns/div..50 s/div, as the stock `SCOPE_TB_USER_MIN`/`MAX`; YT (non-roll) up to `TB_YT_MAX` = 1 s/div, 200 ms..50 s/div in roll mode. |
+| User timebase range | MATCH, more | `TB_MIN=0`..`TB_MAX=29` = 10 ns/div..50 s/div, the stock `SCOPE_TB_USER_MIN`/`MAX` 100 ns/div..50 s/div; YT (non-roll) up to `TB_YT_MAX` = 1 s/div, 200 ms..50 s/div in roll mode. |
 | V/div 10 mV..10 V, front-end GPIO rows | MATCH | `VDIV` / `GPIO_ROW` = `scope_range_gpio`; PC13 relay 200 ms wait kept. |
 | Probe x0.1..x1000 | MATCH | `Settings::probe` scales readouts/labels only, as the stock; the full stock list `scope_probe[13]` (`PROBES`) in the scope settings window, Settings tab (UF-12). |
 | Gain/offset calibration from record | MATCH | `cal_pair` reads +0x08 (gain) / +0xA8 (offset) with defaults; CCR3 offset PWM formula matches `FUN_080302d6`. |

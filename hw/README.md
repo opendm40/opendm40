@@ -681,7 +681,7 @@ sections by commit ("f80524f", "d8e249d", "519fb8a", "469f354", "6bc494a",
   TIM8_CH1 on PC6 (AF3) at 50 MHz ([`firmware/src/scope.rs`](../firmware/src/scope.rs)).
 - Sample rates: 50 MS/s down to 50 S/s (timer-paced DMA from the 50 MHz
   stream); up to 50 ns/div 100 MS/s (`FAST`), ADC clock 200 MHz / 2, two DMA streams
-  in turn (one stream needs 4 HCLK cycles a sample). At 100 and 200 ns/div the
+  in turn (one stream needs 4 HCLK cycles a sample). Up to 500 ns/div the
   display upsamples. Record 26 K samples ([`scope.rs`](../firmware/src/scope.rs) TB table). Spec 10 MHz bandwidth,
   10 mV..10 V/div (x1), 100 ns..50 s/div (review); chat reports measure flat to
   ~3 MHz and -3 dB at 11.5..17 MHz, input capacitance ~30..35 pF

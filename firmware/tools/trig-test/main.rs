@@ -177,7 +177,7 @@ fn main() {
     t("comparator record: rec samples, edge at pre_for, window inside", bad_layout == 0);
     // 100 MS/s (scope.rs FAST_CAP samples, the post count rounded down to
     // even, a TIM1 period being two samples): the same window rules.
-    let rec = 38_208;
+    let rec = 39_104;
     let mut bad = 0;
     for screen in [10usize, 20, 50, 100, 500, 5000] {
         for hpos in 0..=400usize {
