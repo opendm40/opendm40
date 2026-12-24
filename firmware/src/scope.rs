@@ -2601,12 +2601,17 @@ impl Scope {
     /// then wait for TIM2 to gate TIM1 off (Done) or for the Auto timeout.
     fn hw_poll(&mut self, now: u64) -> Option<Frame<'static>> {
         if rg().fast && self.hw.is_armed() && !rg().quiet.2 {
-            // 100 MS/s: as `start`, 2 ms at a time (Single, whose record is
-            // never taken again: 20 ms, so that the edge seldom falls
-            // between two silences). At the deadline the whole
-            // ring is taken again in silence first.
+            // 100 MS/s: as `start`, 2 ms at a time (Single, and Normal 50 ms
+            // after the last edge: 20 ms, so that the edge seldom falls
+            // between two silences). At the deadline the whole ring is
+            // taken again in silence first.
             let end = now >= self.deadline;
-            let max = crate::clock::HCLK_HZ / if self.s.mode == TrigMode::Single { 50 } else { 500 };
+            let rare = match self.s.mode {
+                TrigMode::Auto => false,
+                TrigMode::Normal => (now as u32).wrapping_sub(FAST_EDGE.load(Relaxed)) > 50,
+                TrigMode::Single => true,
+            };
+            let max = crate::clock::HCLK_HZ / if rare { 50 } else { 500 };
             rg().quiet = hwtrig::HwTrig::quiet_wait(if end { FAST_CAP as u32 * FAST_T + 1000 } else { max });
             if end && !rg().quiet.2 {
                 // Stop here: the accesses below would hold the last reads up.
@@ -2688,9 +2693,13 @@ impl Scope {
                     None if self.untrig_ok() => len - self.screen,
                     None => {
                         self.stored_valid = false;
-                        if rg().cut {
-                            self.deadline = 0; // a new wait, in long silences
-                        }
+                        // No edge at all: a new, longer wait. The search above
+                        // takes about 12 ms, the comparator off. (With the
+                        // old deadline every next record ended as soon as it
+                        // was full: 4 of 36 edges at 1 Hz taken.) Not a round
+                        // time: a 1 Hz signal would meet the search again
+                        // and again.
+                        self.deadline = now + self.auto_timeout().max(1373);
                         return None;
                     }
                 };
