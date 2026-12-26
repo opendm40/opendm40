@@ -1,5 +1,7 @@
 //! Scope measurements (scope_gen_ui_v2_6.h section 4): computed on the
-//! samples of the visible window, refreshed at most every 300 ms.
+//! samples of the visible window, refreshed at most every 300 ms; the timing
+//! of a short window or a fast signal from the trace between the samples
+//! (`fine_timing`).
 //! Stock item IDs: 0 Freq 1 +Duty 2 -Duty 3 +Wid 4 -Wid 5 +Pul 6 -Pul
 //! 9 Cycl 10 Vpp 11 Vrms 12 Vmax 13 Vmin 14 Vtop 15 Vbas 16 Vamp 18 Vcrm 19 Vavg
 //! (7/8/17 are the cursor readouts). Invalid values: NaN.
@@ -61,12 +63,10 @@ fn sqrt(x: f32) -> f32 {
     y
 }
 
-use crate::pack10::Src;
+use crate::pack10::{Codes, Src};
 
-// Region A2 (zero-wait, like B): B is full on the developer build.
 #[inline(never)]
-#[cfg_attr(target_os = "none", link_section = ".text.a2.scope_meas_compute")]
-pub fn compute<S: Src + ?Sized>(d: &S, fs: f32, sc: &Scope) -> Results {
+pub fn compute(d: &Codes, fs: f32, sc: &Scope) -> Results {
     // Volts are linear in the code: precompute instead of calling the
     // calibrated map per sample (that made a 50k-sample frame take ~100 ms).
     let v_0 = sc.volts(0.0);
@@ -74,10 +74,117 @@ pub fn compute<S: Src + ?Sized>(d: &S, fs: f32, sc: &Scope) -> Results {
     let mut r = compute_codes(d, fs, v_0, v_k);
     // The frame's own rate, not the timebase now: a stopped peak detect
     // record zoomed to 1 or 2 ms/div is still min / max pairs.
-    if sc.wave_band().is_some() && fs < crate::scope::WAVE_PEAK_FS as f32 {
-        peak_timing(d, &mut r, fs);
+    if sc.wave_on() {
+        if fs < crate::scope::WAVE_PEAK_FS as f32 {
+            peak_timing(d, &mut r, fs);
+        }
+    } else {
+        let rec = sc.record();
+        if let Some(at) = rec.offset_of(d) {
+            fine_timing(&rec, at, d.len(), fs, v_0, v_k, &mut r);
+        }
     }
     r
+}
+
+/// Points of the reconstructed trace per sample.
+const FINE: usize = 4;
+/// Codes `View::fill` gives at once.
+const BLOCK: usize = 64;
+/// Samples of the record `fine_timing` works on: at least a short screen's.
+const FINE_LEN: usize = crate::scope::COLS;
+
+/// Samples on each side of a point its value comes from. The display's
+/// kernel (sinc.rs, 3) lets the amplitude beat above fs / 3, and periods
+/// were lost again at 0.4 fs (20 MHz at 50 MS/s).
+const SIDE: usize = 6;
+/// The weights of the samples around a point 0, 1/4, 1/2 and 3/4 of the way
+/// to the next one: sinc(d) sinc(d / SIDE), sum 1 << 14 (meter-test checks).
+pub const KERNEL: [[i16; 2 * SIDE]; FINE] = [
+    [0, 0, 0, 0, 0, 16384, 0, 0, 0, 0, 0, 0],
+    [-98, 309, -661, 1285, -2743, 14704, 4790, -1824, 923, -463, 190, -28],
+    [-85, 348, -785, 1538, -3128, 10304, 10304, -3128, 1538, -785, 348, -85],
+    [-28, 190, -463, 923, -1824, 4790, 14704, -2743, 1285, -661, 309, -98],
+];
+
+/// Samples `s0` .. `s0 + len` of a record: as they are, or (`fine`) with `FINE`
+/// points per sample, sin(x)/x between them (Lanczos, `SIDE`). One type for
+/// both, so that `measure` is in the image once.
+struct View<'a, S: ?Sized> {
+    rec: &'a S,
+    s0: usize,
+    len: usize,
+    fine: bool,
+}
+
+impl<S: Src + ?Sized> View<'_, S> {
+    #[inline(always)]
+    fn len(&self) -> usize {
+        if self.fine { self.len * FINE } else { self.len }
+    }
+    /// Codes `i` .. `i + BLOCK` (`i` a multiple of `BLOCK`; what lies past
+    /// the end is not used). In blocks, so that the packed read is in the
+    /// image once and without a call per sample.
+    // Region A2 on the developer build (as `measure`), B on the others: the
+    // memprobe build has no room in A2.
+    #[inline(never)]
+    #[cfg_attr(all(target_os = "none", feature = "dbg-dev"), link_section = ".text.a2.scope_measure_fill")]
+    fn fill(&self, i: usize, out: &mut [u16; BLOCK]) {
+        let (first, back, n) = if self.fine { (i / FINE, SIDE - 1, BLOCK / FINE + 2 * SIDE - 1) } else { (i, 0, BLOCK) };
+        let last = self.rec.len() - 1;
+        for (j, s) in out[..n].iter_mut().enumerate() {
+            *s = self.rec.at((self.s0 + first + j).saturating_sub(back).min(last));
+        }
+        if !self.fine {
+            return;
+        }
+        let s = *out;
+        for (j, o) in out.iter_mut().enumerate() {
+            let mut c = 1 << 13;
+            for (w, &v) in KERNEL[j % FINE].iter().zip(&s[j / FINE..]) {
+                c += *w as i32 * v as i32;
+            }
+            *o = (c >> 14).clamp(0, 1023) as u16;
+        }
+    }
+}
+
+/// The timing items (frequency, period, duty, widths, Vcrm) from the trace
+/// between the samples, for a screen (`n` samples of `rec` from `at`) whose
+/// own samples do not hold them. The edge search of `compute_codes` needs a
+/// sample above 90 % and one below 10 % in each period: with fewer than 5
+/// samples per period some peaks fall between two samples, and the reading
+/// drops by the periods lost (device: 25 MHz read 17.6 MHz at 50 ns/div,
+/// 100 MS/s). A screen of fewer samples than columns also has few or no
+/// whole periods, and an edge is off by up to one sample of them.
+///
+/// Works on `FINE_LEN` samples around the screen's centre, off screen too
+/// (a period longer than a fast timebase's screen still reads). A longer screen keeps its
+/// own values unless the signal is that fast (> fs / 7); lost periods bring
+/// the first reading down to 0.05 fs at worst, so below 0.04 fs there is
+/// nothing to check. The pulses of such a fast signal are the whole periods on
+/// the screen.
+pub fn fine_timing<S: Src + ?Sized>(rec: &S, at: usize, n: usize, fs: f32, v_0: f32, v_k: f32, r: &mut Results) {
+    let short = n < crate::scope::COLS;
+    if !(short || r.v[0] > 0.04 * fs) {
+        return;
+    }
+    let len = FINE_LEN.min(rec.len());
+    let s0 = (at + n / 2).saturating_sub(len / 2).min(rec.len() - len);
+    let q = measure(&View { rec, s0, len, fine: true }, fs * FINE as f32, v_0, v_k);
+    let fast = q.v[0] > fs / 7.0;
+    if short || fast {
+        // Items 0..4, 9 and 18.
+        for (id, (v, q)) in r.v.iter_mut().zip(&q.v).enumerate() {
+            if 0x4021F >> id & 1 != 0 {
+                *v = *q;
+            }
+        }
+    }
+    if fast {
+        r.v[5] = (n as f32 * q.v[0] / fs) as u32 as f32;
+        r.v[6] = r.v[5];
+    }
 }
 
 /// The Wave view's peak detect record (#337, one min / max pair per block
@@ -145,22 +252,47 @@ pub fn peak_unresolved<S: Src + ?Sized>(d: &S) -> bool {
     })
 }
 
-/// Sum of (v_0 + v_k c)^2 over `n` samples with code sum `s1` and code
-/// square sum `s2`, in f64 (exact integer moments; the f64 expansion keeps
-/// the cancellation of a large offset harmless).
-fn sum_sq(n: u32, s1: u64, s2: u64, v_0: f32, v_k: f32) -> f64 {
-    let (a, k) = (v_0 as f64, v_k as f64);
-    n as f64 * a * a + 2.0 * a * k * s1 as f64 + k * k * s2 as f64
+/// RMS of v_0 + v_k c over `n` samples with code sum `s1` and code square
+/// sum `s2`: the mean's square and the variance. The variance is exact in
+/// integers (n s2 < 2^50), so a large offset costs no digits.
+#[inline(never)]
+fn rms(n: u32, s1: u32, s2: u64, v_0: f32, v_k: f32) -> f32 {
+    let nf = n as f32;
+    let mean = v_0 + v_k * (s1 as f32 / nf);
+    let k = v_k / nf;
+    sqrt(mean * mean + k * k * (n as u64 * s2 - s1 as u64 * s1 as u64) as f32)
 }
 
 /// `compute` on codes with volts = v_0 + v_k * code. Per sample only integer
 /// work (device check 2026-10-21: 11.4 ms per frame on the device with f32
 /// sums and float compares): a histogram (min / max / top / base and the
 /// mean / RMS moments come from it), then the edge state machine on integer
-/// thresholds, then whole-cycle duty and the integer moments of Vcrm. The
-/// sums are exact (integer moments, combined in f64), so the values match
-/// the old f32 running sums to their rounding.
+/// thresholds, which keeps the high time and the moments of Vcrm at the
+/// edges. The
+/// sums are exact (integer moments), so the values match the old f32 running
+/// sums to their rounding.
 pub fn compute_codes<S: Src + ?Sized>(d: &S, fs: f32, v_0: f32, v_k: f32) -> Results {
+    measure(&View { rec: d, s0: 0, len: d.len(), fine: false }, fs, v_0, v_k)
+}
+
+/// A 50 % crossing: its place and the time spent above 50 % before it, in
+/// 1/256 sample, its sample, and the sums of the codes before that.
+#[derive(Clone, Copy, Default)]
+struct Edge {
+    pos: i32,
+    high: i32,
+    n: u32,
+    c1: u32,
+    c2: u64,
+}
+
+/// `compute_codes`. Between the samples the levels are the extremes, not a
+/// plateau (a fast sine's points repeat every few periods and pile up on
+/// levels that look like one), and the thresholds 20 / 80 %, inside the ringing of an edge.
+// Region A2 (zero-wait, like B): B is full on the developer build.
+#[inline(never)]
+#[cfg_attr(target_os = "none", link_section = ".text.a2.scope_measure")]
+fn measure<S: Src + ?Sized>(d: &View<S>, fs: f32, v_0: f32, v_k: f32) -> Results {
     let mut r = Results { v: [f32::NAN; 20] };
     let n = d.len();
     if n < 4 {
@@ -168,25 +300,29 @@ pub fn compute_codes<S: Src + ?Sized>(d: &S, fs: f32, v_0: f32, v_k: f32) -> Res
     }
     let volts = |c: f32| v_0 + v_k * c;
     let mut hist = [0u16; 1024];
+    let mut blk = [0u16; BLOCK];
     for i in 0..n {
-        let c = d.at(i).min(1023) as usize;
+        if i % BLOCK == 0 {
+            d.fill(i, &mut blk);
+        }
+        let c = (blk[i % BLOCK] & 0x3FF) as usize;
         hist[c] = hist[c].saturating_add(1);
     }
     let (mut lo, mut hi) = (1023u16, 0u16);
-    let (mut s1, mut s2) = (0u64, 0u64);
+    let (mut s1, mut s2) = (0u32, 0u64);
     for (c, &h) in hist.iter().enumerate() {
         if h != 0 {
             lo = lo.min(c as u16);
             hi = c as u16;
-            s1 += h as u64 * c as u64;
+            s1 += h as u32 * c as u32;
             s2 += h as u64 * (c * c) as u64;
         }
     }
     let (vmax, vmin) = (volts(hi as f32), volts(lo as f32));
     r.v[12] = vmax;
     r.v[13] = vmin;
-    r.v[19] = ((v_0 as f64 * n as f64 + v_k as f64 * s1 as f64) / n as f64) as f32;
-    r.v[11] = sqrt((sum_sq(n as u32, s1, s2, v_0, v_k) / n as f64) as f32);
+    r.v[19] = volts(s1 as f32 / n as f32);
+    r.v[11] = rms(n as u32, s1, s2, v_0, v_k);
     let clipped = lo == 0 || hi >= 1023;
     r.v[10] = if clipped { f32::NAN } else { vmax - vmin };
     // Top / base: most populated bin in the upper / lower 30 % band, when
@@ -219,11 +355,12 @@ pub fn compute_codes<S: Src + ?Sized>(d: &S, fs: f32, v_0: f32, v_k: f32) -> Res
     r.v[15] = vbas;
     r.v[16] = if bb == 0 || tb == 1023 { f32::NAN } else { vtop - vbas };
     // Edge analysis on codes: 10 / 50 / 90 % of base..top.
+    let (tb, bb, k) = if d.fine { (hi as usize, lo as usize, 0.2) } else { (tb, bb, 0.1) };
     if tb > bb + 4 {
         let span = (tb - bb) as f32;
-        let l10 = bb as f32 + 0.1 * span;
+        let l10 = bb as f32 + k * span;
         let l50 = bb as f32 + 0.5 * span;
-        let l90 = bb as f32 + 0.9 * span;
+        let l90 = bb as f32 + (1.0 - k) * span;
         // The same tests on integer codes (all three levels are > 0):
         // c >= l <=> c >= ceil(l); c <= l <=> c <= floor(l).
         let ceil = |l: f32| -> u16 {
@@ -231,91 +368,77 @@ pub fn compute_codes<S: Src + ?Sized>(d: &S, fs: f32, v_0: f32, v_k: f32) -> Res
             if (f as f32) < l { f + 1 } else { f }
         };
         let (h50, h90, f10) = (ceil(l50), ceil(l90), l10 as u16);
+        let l50q = (l50 * 256.0) as i32;
         // State: true = high (passed 90 %), false = low (passed 10 %).
         let mut state: Option<bool> = None;
-        let mut rises = [0usize; 2]; // first, last rising 50 % crossing
-        let mut nrise = 0u32;
-        // ... and falling: a frame of two periods triggered on a rising
-        // edge has one whole rise inside (the other two sit on its ends)
-        // but two falls (the DMM wave view at 5 ms/div with 40 Hz showed
-        // "Freq: --").
-        let mut falls = [0usize; 2];
-        let mut nfall = 0u32;
-        let (mut hp, mut lp) = (0u32, 0u32);
-        let mut prev_hi = d.at(0) >= h50;
-        let mut cross50: Option<usize> = None;
+        // The first and the last falling [0] and rising [1] edge, and their
+        // number. Falling ones too: a frame of two periods triggered on a
+        // rising edge has one whole rise inside (the other two sit on its
+        // ends) but two falls (the DMM wave view at 5 ms/div with 40 Hz
+        // showed "Freq: --").
+        let mut edge = [[Edge::default(); 2]; 2];
+        let mut count = [0u32; 2];
+        // The last 50 % crossing, the sums up to this sample, and where the
+        // level last rose.
+        let (mut cross, mut sum) = (Edge::default(), Edge::default());
+        let mut up = 0;
+        let mut prev = lo;
         for i in 0..n {
-            let c = d.at(i);
-            let now_hi = c >= h50;
-            if now_hi != prev_hi {
-                cross50 = Some(i);
+            if i % BLOCK == 0 {
+                d.fill(i, &mut blk);
             }
-            prev_hi = now_hi;
-            match state {
-                None => {
-                    if c >= h90 {
-                        state = Some(true);
-                    } else if c <= f10 {
-                        state = Some(false);
-                    }
+            let c = blk[i % BLOCK];
+            if (c >= h50) != (prev >= h50) || i == 0 {
+                // Linear between the two samples.
+                let (cq, dc) = ((c as i32) << 8, c as i32 - prev as i32);
+                sum.pos = ((i as i32) << 8) - if i == 0 { 0 } else { (cq - l50q) / dc };
+                if c >= h50 {
+                    up = sum.pos;
+                } else if i != 0 {
+                    sum.high += sum.pos - up;
                 }
-                Some(false) if c >= h90 => {
-                    state = Some(true);
-                    let at = cross50.unwrap_or(i);
-                    if nrise == 0 {
-                        rises[0] = at;
+                sum.n = i as u32;
+                cross = sum;
+            }
+            prev = c;
+            sum.c1 += c as u32;
+            sum.c2 += (c as u32 * c as u32) as u64;
+            let now = if c >= h90 {
+                Some(true)
+            } else if c <= f10 {
+                Some(false)
+            } else {
+                state
+            };
+            if now != state {
+                if state.is_some() {
+                    let k = (now == Some(true)) as usize;
+                    if count[k] == 0 {
+                        edge[k][0] = cross;
                     }
-                    rises[1] = at;
-                    nrise += 1;
-                    lp += 1;
+                    edge[k][1] = cross;
+                    count[k] += 1;
                 }
-                Some(true) if c <= f10 => {
-                    state = Some(false);
-                    let at = cross50.unwrap_or(i);
-                    if nfall == 0 {
-                        falls[0] = at;
-                    }
-                    falls[1] = at;
-                    nfall += 1;
-                    hp += 1;
-                }
-                _ => {}
+                state = now;
             }
         }
         // Whole cycles between the first and the last rise, else fall.
-        let edges = if nrise >= 2 && rises[1] > rises[0] {
-            Some((nrise, rises))
-        } else if nfall >= 2 && falls[1] > falls[0] {
-            Some((nfall, falls))
-        } else {
-            None
-        };
-        if let Some((ne, e)) = edges {
-            let cycles = (ne - 1) as f32;
-            let samples = (e[1] - e[0]) as f32;
-            let f = fs * cycles / samples;
-            r.v[0] = f;
-            r.v[9] = 1.0 / f;
-            // Duty / widths over whole cycles.
-            let mut hn = 0u32;
-            let (mut c1, mut c2) = (0u64, 0u64);
-            for i in e[0]..e[1] {
-                let c = d.at(i);
-                hn += (c >= h50) as u32;
-                c1 += c as u64;
-                c2 += (c as u32 * c as u32) as u64;
-            }
-            let cnt = (e[1] - e[0]) as u32;
-            let ln = cnt - hn;
-            let tot = (hn + ln).max(1) as f32;
-            r.v[1] = hn as f32 * 100.0 / tot;
+        let k = (count[1] >= 2) as usize;
+        let [a, b] = edge[k];
+        if count[k] >= 2 && b.pos > a.pos {
+            let cycles = (count[k] - 1) as f32;
+            let len = (b.pos - a.pos) as f32;
+            let high = (b.high - a.high) as f32;
+            r.v[0] = fs * 256.0 * cycles / len;
+            r.v[9] = 1.0 / r.v[0];
+            r.v[1] = high * 100.0 / len;
             r.v[2] = 100.0 - r.v[1];
-            r.v[3] = hn as f32 / cycles / fs;
-            r.v[4] = ln as f32 / cycles / fs;
-            r.v[18] = sqrt((sum_sq(cnt, c1, c2, v_0, v_k) / cnt.max(1) as f64) as f32);
+            r.v[3] = high / len * r.v[9];
+            r.v[4] = r.v[9] - r.v[3];
+            r.v[18] = rms(b.n - a.n, b.c1 - a.c1, b.c2 - a.c2, v_0, v_k);
         }
-        r.v[5] = hp as f32;
-        r.v[6] = lp as f32;
+        r.v[5] = count[0] as f32;
+        r.v[6] = count[1] as f32;
     }
     r
 }

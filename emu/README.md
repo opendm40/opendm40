@@ -255,6 +255,7 @@ recorded.
 | [`gentrigtest.py`](gentrigtest.py) | trigger source GEN: DAC-path phase readings (`DBG:GENTRIG:STAT?`) and a stream-timebase trigger, the PWM path triggering, `TRIG:SOUR CHAN1`, the generator off. The DAC phase itself stands still here (no DMA from TIM6) | | free |
 | [`draglat.py`](draglat.py) | level-marker drag latency on the screen | | free |
 | [`popupbeep.py`](popupbeep.py) | CH1 popup open / close: redraw length as the tap beep length (buzzer register log), the CH1 label after it | ~2 min | free |
+| [`fastfreqtest.py`](fastfreqtest.py) | scope: the Freq reading of 1 to 20 MHz sines (2.5 to 50 samples per period) at 100 ns to 2 us/div | ~6 min | free |
 | [`popupscpitest.py`](popupscpitest.py) | scope: SCPI timebase / V/div changes while the CH1 popup is open show in the top bar at once (#82) | ~2 min | free |
 | [`dragperf.py`](dragperf.py) | trigger-level drag: main-loop period and touch-to-pixel latency (prints figures) | | free |
 | [`triglevtest.py`](triglevtest.py) | `TRIG:LEV` keeps the level as given (V/div steps, off screen); Normal triggers on it | ~2 min | free |

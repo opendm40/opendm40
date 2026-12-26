@@ -60,13 +60,17 @@ mod ad2pll;
 mod scope_meas;
 mod scope {
     pub const WAVE_PEAK_FS: u32 = 38400;
+    pub const COLS: usize = 400;
     pub struct Scope;
     impl Scope {
         pub fn volts(&self, c: f32) -> f32 {
             c
         }
-        pub fn wave_band(&self) -> Option<(u32, bool)> {
-            None
+        pub fn wave_on(&self) -> bool {
+            false
+        }
+        pub fn record(&self) -> crate::pack10::Codes {
+            crate::pack10::Codes::EMPTY
         }
     }
 }
@@ -227,6 +231,140 @@ mod meas {
         let d = tri(25_000, 12.5e6, 2000.0, 500.0, 540.0, false);
         let r = compute_codes(&d, 12.5e6, 0.0, 0.01);
         assert!(r.v[14] == r.v[12] && r.v[15] == r.v[13], "triangle 40 codes: Vtop {} Vbas {}", r.v[14], r.v[15]);
+    }
+
+    /// A record of 26 000 samples at `fs`: codes 512 + 130 x `f(cycles)`,
+    /// +-2 codes of noise.
+    fn rec(fs: f64, hz: f64, ph: f64, f: impl Fn(f64) -> f64) -> Vec<u16> {
+        let mut x = 0x2545_F491u32;
+        (0..26_000)
+            .map(|i| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                (512.0 + 130.0 * f((i as f64 / fs * hz + ph) % 1.0) + (x % 5) as f64 - 2.0).round() as u16
+            })
+            .collect()
+    }
+
+    /// The screen of `n` samples at the record's centre, as `compute` does.
+    fn screen(d: &[u16], n: usize, fs: f64) -> (crate::scope_meas::Results, crate::scope_meas::Results) {
+        let at = 13_000 - n / 2;
+        let old = compute_codes(&d[at..at + n], fs as f32, 0.0, 0.01);
+        let mut r = compute_codes(&d[at..at + n], fs as f32, 0.0, 0.01);
+        crate::scope_meas::fine_timing(d, at, n, fs as f32, 0.0, 0.01, &mut r);
+        (r, old)
+    }
+
+    #[test]
+    fn kernel_is_the_windowed_sinc() {
+        let sinc = |x: f64| if x == 0.0 { 1.0 } else { (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x) };
+        for (i, k) in crate::scope_meas::KERNEL.iter().enumerate() {
+            let w: Vec<f64> = (0..12).map(|j| i as f64 / 4.0 + 5.0 - j as f64).map(|d| sinc(d) * sinc(d / 6.0)).collect();
+            let sum: f64 = w.iter().sum();
+            assert_eq!(k.iter().map(|&q| q as i32).sum::<i32>(), 1 << 14);
+            assert!(k.iter().zip(&w).all(|(&q, w)| (q as f64 / 16384.0 - w / sum).abs() < 1e-4), "{k:?}");
+        }
+    }
+
+    fn sine(p: f64) -> f64 {
+        (2.0 * std::f64::consts::PI * p).sin()
+    }
+
+    // Device 2026-12-25: a 24.03 MHz sine read 16.7 .. 25 MHz at 50 and
+    // 20 ns/div (100 MS/s: 50 and 20 samples on the screen). Peaks between
+    // two samples were lost, and with them whole periods. At 50 MS/s from
+    // 100 ns/div and at every slower timebase it began at fs / 5.
+    #[test]
+    fn fast_sine_frequency() {
+        let mut worst_old = 0.0f64;
+        for (fs, hz) in [
+            (100e6, 24.03e6), (100e6, 24.97e6), (100e6, 25e6), (100e6, 10.03e6), (100e6, 3.03e6), (100e6, 40e6),
+            (50e6, 1.013e6), (50e6, 5.03e6), (50e6, 10.03e6), (50e6, 12.5e6), (50e6, 15.07e6), (50e6, 17.53e6), (50e6, 20.03e6),
+            (2.5e6, 0.9e6), (2.5e6, 0.6e6),
+        ] {
+            for n in [10, 20, 50, 100, 250, 500, 1250, 25_000] {
+                for k in 0..16 {
+                    let d = rec(fs, hz, k as f64 / 16.0, sine);
+                    let (r, old) = screen(&d, n, fs);
+                    worst_old = worst_old.max((old.v[0] as f64 / hz - 1.0).abs());
+                    let e = (r.v[0] as f64 / hz - 1.0).abs();
+                    assert!(e < 2e-3, "{hz} Hz at {fs} S/s, {n} samples, phase {k}: {} (was {})", r.v[0], old.v[0]);
+                    assert!((r.v[9] as f64 * hz - 1.0).abs() < 2e-3, "Cycl {}", r.v[9]);
+                    assert!((r.v[1] - 50.0).abs() < 2.0, "{hz} Hz at {fs} S/s, {n} samples: +Duty {}", r.v[1]);
+                }
+            }
+        }
+        // The signals above do show the fault without the fix.
+        assert!(worst_old > 0.5, "{worst_old}");
+    }
+
+    // Vrms, Vcrm and Vavg against f64 sums, with an offset of 100x the
+    // signal too.
+    #[test]
+    fn rms_and_mean() {
+        let d = rec(50e6, 0.4e6, 0.2, sine);
+        for (v_0, v_k) in [(0.0f32, 0.01f32), (-5.12, 0.01), (-2.12, 0.004137), (120.0, 0.01), (-0.6, 1e-5)] {
+            let r = compute_codes(&d, 50e6, v_0, v_k);
+            let v = || d.iter().map(|&c| v_0 as f64 + v_k as f64 * c as f64);
+            let (rms, avg) = ((v().map(|v| v * v).sum::<f64>() / d.len() as f64).sqrt(), v().sum::<f64>() / d.len() as f64);
+            let tol = 1e-5 * (rms + 1023.0 * v_k as f64);
+            assert!((r.v[11] as f64 - rms).abs() < tol && (r.v[19] as f64 - avg).abs() < tol, "{v_0} {v_k}: Vrms {} {rms}, Vavg {} {avg}", r.v[11], r.v[19]);
+            assert!((r.v[18] as f64 - rms).abs() < 2e-3 * (rms + 100.0 * v_k as f64), "{v_0} {v_k}: Vcrm {} {rms}", r.v[18]);
+        }
+    }
+
+    // The pulse counts are the screen's: 24 MHz on 50 samples is 12 periods,
+    // on 1000 samples 240.
+    #[test]
+    fn fast_sine_pulse_count() {
+        for k in 0..16 {
+            let (r, _) = screen(&rec(100e6, 24.03e6, k as f64 / 16.0, sine), 50, 100e6);
+            assert!((11.0..=13.0).contains(&r.v[5]) && (11.0..=13.0).contains(&r.v[6]), "+Pul {} -Pul {}", r.v[5], r.v[6]);
+            let (r, _) = screen(&rec(100e6, 24.03e6, k as f64 / 16.0, sine), 1000, 100e6);
+            assert!((239.0..=241.0).contains(&r.v[5]), "+Pul {}", r.v[5]);
+        }
+    }
+
+    // Slow signals on a long screen keep the values of its own samples, and
+    // so does a noisy level without a signal.
+    #[test]
+    fn slow_signals_are_untouched() {
+        for hz in [2e3, 50e3, 400e3, 1.9e6, 6e6] {
+            let (r, old) = screen(&rec(50e6, hz, 0.3, sine), 25_000, 50e6);
+            assert!(r.v.iter().zip(&old.v).all(|(a, b)| a.to_bits() == b.to_bits()), "{hz} Hz");
+        }
+    }
+
+    // A square and a 25 % pulse on a fast screen: the reconstruction rings
+    // at the edges, which adds no periods. Volts are the samples'.
+    #[test]
+    fn fast_square_and_pulse() {
+        for (hz, duty) in [(1.013e6, 0.5), (3.03e6, 0.5), (5.03e6, 0.5), (1.013e6, 0.25), (3.03e6, 0.25)] {
+            for n in [10, 20, 50, 250] {
+                for k in 0..16 {
+                    let d = rec(50e6, hz, k as f64 / 16.0, |p| if p < duty { 1.0 } else { -1.0 });
+                    let (r, old) = screen(&d, n, 50e6);
+                    assert!((r.v[0] as f64 / hz - 1.0).abs() < 0.01, "{hz} Hz duty {duty}, {n} samples: {}", r.v[0]);
+                    assert!((r.v[1] as f64 / 100.0 - duty).abs() < 0.03, "{hz} Hz duty {duty}, {n} samples: +Duty {}", r.v[1]);
+                    for id in [10, 11, 12, 13, 14, 15, 16, 19] {
+                        assert!(r.v[id].to_bits() == old.v[id].to_bits(), "item {id}");
+                    }
+                }
+            }
+        }
+    }
+
+    // A screen at either end of the record, and a record shorter than the
+    // stretch: no index outside it.
+    #[test]
+    fn fast_screen_at_the_record_ends() {
+        let d = rec(100e6, 24.03e6, 0.1, sine);
+        for (d, at, n) in [(&d[..], 0, 50), (&d[..], 25_950, 50), (&d[..60], 5, 50), (&d[..50], 0, 50), (&d[..300], 0, 300)] {
+            let mut r = compute_codes(&d[at..at + n], 100e6, 0.0, 0.01);
+            crate::scope_meas::fine_timing(d, at, n, 100e6, 0.0, 0.01, &mut r);
+            assert!((r.v[0] / 24.03e6 - 1.0).abs() < 5e-3, "at {at} of {}: {}", d.len(), r.v[0]);
+        }
     }
 
     #[test]
