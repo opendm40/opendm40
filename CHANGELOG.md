@@ -27,6 +27,8 @@ section named after the tag as the release notes; how to cut a release:
 - **Scope:** channels keep their block, colour and marker; the Wave view is the scope with only the DMM channel on (DMM colour and 2 marker, CH1 and GEN off; tap CH1 or DMM to leave).
 - DMM: 2 px more between the big digits and the bargraph.
 
+- Scope: Freq, Cycl, duty and pulse widths are right for fast signals: with fewer than 5 samples per period whole periods were lost (20 MHz at 50 MS/s read as little as 8 MHz), and at 100..500 ns/div they are now finer than one sample and also read a period longer than the screen.
+
 - Scope: the CUR tab turns the cursors off again when they were chosen in the Measure tab or kept over a restart (the tap did nothing).
 
 - Settings > Power > Shutdown: more choices, 1 min to 10 hours and Never; the default stays 30 min.
