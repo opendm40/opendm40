@@ -4751,6 +4751,10 @@ impl App {
                 self.meter.rel_off();
             }
             Rng::Hold => self.dmm.hold_range(true),
+            Rng::Value(x) if matches!(cur, 7..=9) && x > 0.0 && x <= s::NA_SI => {
+                self.dmm.set_range(clk, Some(dmm::NA_ITEM));
+                self.meter.rel_off();
+            }
             Rng::Value(x) => {
                 // MAX: the top item; else the smallest that holds x.
                 let items = s::range_items(cur);

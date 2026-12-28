@@ -72,6 +72,8 @@ pub fn mode_full_scale(mode: u8, range: i8, dec: u8, unit: &str) -> f32 {
             s
         }
         10 if range == 7 => 600.0,
+        // nA (dmm::NA): its 100 kohm leg (uA, 3 decimals), 6 uA.
+        9 if range == 6 && dec == 3 => 6.0,
         _ => full_scale(dec, unit),
     }
 }

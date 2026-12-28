@@ -62,6 +62,7 @@ mod danger {
     pub const OFF: u8 = 2;
 }
 mod dmm {
+    pub const NA: i8 = 6;
     pub const FUNC_V_AUTO: u8 = 19;
     pub const FUNC_A_AUTO: u8 = 20;
     pub const T_NAMES: [&str; 7] = ["TCK", "PT100", "PT1000", "NTC10K3950", "NTC10K3435", "NTC100K3950", "NTCUSER"];
@@ -255,6 +256,12 @@ fn set_commands() {
         check(code(601e6).is_none(), "RES:RANG 601E6: out of range");
         check(scpi::range_si(10, 7) == Some(600e6), "RANG? on 600 Mohm");
     }
+    // The nA range (dmm::NA, V/ohm jack): by a value up to 600 nA (app.rs
+    // scpi_range), RANG? 600 nA; MIN stays the A jack's 600 uA.
+    check(matches!(s.handle(b"CURR:RANG 600E-9", 1), Out::Instr(Cmd::Range(_, Rng::Value(v))) if v > 0.0 && v <= scpi::NA_SI), "CURR:RANG 600E-9: nA");
+    check(matches!(s.handle(b"CONF:CURR:DC 100e-9", 1), Out::Instr(Cmd::Conf(_, Rng::Value(v), None)) if v > 0.0 && v <= scpi::NA_SI), "CONF:CURR:DC 100e-9: nA");
+    check(matches!(s.handle(b"CURR:RANG MIN", 1), Out::Instr(Cmd::Range(_, Rng::Value(v))) if v == 0.0), "CURR:RANG MIN: 0, not nA");
+    check(scpi::range_si(9, 6) == Some(scpi::NA_SI) && scpi::range_si(9, 0) == Some(600e-6), "RANG? on nA / 600 uA");
     check(matches!(s.handle(b"DBG:OHM6?", 0), Out::Dbg(scpi::Dbg::Ohm6(None))), "DBG:OHM6?");
     check(
         matches!(s.handle(b"DBG:OHM6 1.007,,3", 0), Out::Dbg(scpi::Dbg::Ohm6(Some(v))) if v[0] == 1.007f32 && v[1].is_nan() && v[2] == 3.0 && v[4].is_nan()),

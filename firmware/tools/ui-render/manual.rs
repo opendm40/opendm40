@@ -338,6 +338,13 @@ pub fn run(out: &str) -> usize {
         ("dmm-acdc", Dp { rate: false, ..dp(rd(1, val(12.011, 3, "V"), Some(val(0.5021, 4, "V")), Some(val(12.001, 3, "V")), true)) }),
         // DC mA in a 4-20 mA loop.
         ("dmm-ma", dp(rd(8, val(12.000, 3, "mA"), None, Some(val(50.0, 1, "%")), false))),
+        // The nA range (V/ohm jack, manual only); its top leg's worst case,
+        // OL and the zeros being taken: for the layout check only.
+        ("dmm-na", Dp { rate: false, ..dp(Reading { range: dmm::NA, auto: false, ..rd(9, val(12.34, 2, "nA"), None, None, false) }) }),
+        ("dmm-na-ua", Dp { rate: false, ..dp(Reading { range: dmm::NA, auto: false, ..rd(9, val(-618.88, 2, "\u{b5}A"), None, None, false) }) }),
+        ("dmm-na-neg", Dp { rate: false, ..dp(Reading { range: dmm::NA, auto: false, ..rd(9, val(-558.88, 2, "nA"), None, None, false) }) }),
+        ("dmm-na-ol", Dp { rate: false, ..dp(Reading { range: dmm::NA, auto: false, ..rd(9, Val { ol: true, ..val(f32::NAN, 2, "\u{b5}A") }, None, None, false) }) }),
+        ("dmm-na-wait", Dp { rate: false, ..dp(Reading { range: dmm::NA, auto: false, prov: true, ..rd(9, val(f32::NAN, 2, "nA"), None, None, false) }) }),
         // Resistance, 4.7 k (the 6 kohm range: test current 197 uA).
         ("dmm-ohm", dp(Reading { range: 2, ..rd(10, val(4.7012, 4, "k\u{3a9}"), None, None, false) })),
         // The experimental 600 Mohm range (manual only): 412.3 Mohm.

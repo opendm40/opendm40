@@ -570,8 +570,8 @@ above it. Both parts are always shown above the reading.
 
 #### Current: A, mA, µA
 
-All current ranges use the **A** jack and **COM**. The meter switches the
-shunt inside.
+All current ranges except nA use the **A** jack and **COM**. The meter
+switches the shunt inside.
 
 - Ranges: 600 µA, 6 mA, 60 mA, 600 mA, 6 A, 10 A.
 - DC A: the signed current. In the mA ranges the value above it shows the
@@ -579,6 +579,11 @@ shunt inside.
   3.6 mA and above 125 %.
 - AC A: the RMS current, with frequency and duty cycle.
 - Optional: the [burden voltage](#burden-voltage).
+- **nA V/Ω** (range page only, never AUTO): DC current up to 600 µA through
+  the **V/Ω** jack and **COM**, digits from 0.01 nA. About 1.4 kΩ in series, no
+  accuracy spec, no fuse and no alerts: only for circuits that limit the
+  current themselves. It takes its zero for about 5 s first; choose it again
+  for a new zero.
 
 The A function starts on a mA range in autorange. In AUTO, a current too
 large for the µA or mA ranges moves straight to the 6 A range. On a fixed µA
@@ -588,6 +593,10 @@ or mA range, an overload moves the meter to the 10 A shunt and shows
 ![DC mA in a 4-20 mA loop: 12 mA is 50 %](img/dmm-ma.png)
 
 *DC mA in a 4-20 mA loop: 12 mA is 50 %.*
+
+![The nA range: 12.34 nA through the V/Ω jack](img/dmm-na.png)
+
+*The nA range: 12.34 nA through the V/Ω jack.*
 
 #### Resistance
 

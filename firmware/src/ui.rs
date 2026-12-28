@@ -1055,6 +1055,8 @@ impl DmmView {
                 None => 255,
             },
             11 if aux[0].is_none() && !self.power => 0x11,
+            // nA: the jack to use (every other current range: the A jack).
+            9 if r.range == crate::dmm::NA && !self.power => 0x12,
             _ => 255,
         };
         if (ik == 255 || (ik & 0xF0 == 0x20) != (self.last_iohm & 0xF0 == 0x20)) && self.last_iohm != 255 {
@@ -1359,6 +1361,10 @@ fn test_current_label(mode: u8, range: i8, on: bool, null: bool) {
         // 6 M label (device check 2f56ff9).
         let b = OHM_I_RECT;
         lcd::fill_rect(b.x as u16, b.y as u16, b.w as u16, b.h as u16, BG);
+        if mode == 9 {
+            // nA (dmm::NA), in the reading's colour.
+            sf::label(sf::F14, b, "V/\u{3a9} jack", VALUE, BG, 1, 1);
+        }
         return;
     };
     // Continuity's is negative (its source drives the other way).
@@ -1585,6 +1591,8 @@ pub fn range_items(b: Button) -> &'static [(&'static str, Option<u8>)] {
         Button::Amp => &[
             ("600uA", Some(0)), ("6mA", Some(1)), ("60mA", Some(2)), ("600mA", Some(3)),
             ("6A", Some(4)), ("10A", Some(5)), ("AUTO+", Some(255)), ("AUTO", None),
+            // nA (dmm::NA): after AUTO, as 600 Mohm; another jack.
+            (NA_LABEL, Some(crate::dmm::NA_ITEM)),
         ],
         // 60 ohm: the stock-table r0 row (OP1 x10, mohm resolution; dmm.rs
         // +1 digit notes), also in AUTO unless the 0.28 mA "ON" variant.
@@ -1625,10 +1633,14 @@ pub fn range_code(mode: u8, range: u8) -> u8 {
 /// "6mA", "6k\u{3a9}" .. None: a function with no range list
 /// (continuity, diode, capacitance, frequency, temperature), where the
 /// stock always shows "AUTO".
+#[inline(never)] // on a range change
+#[cfg_attr(target_os = "none", link_section = ".text.a2.range_label")]
 pub fn range_label(mode: u8, range: i8) -> Option<&'static str> {
     let r = range.max(0) as u8;
     match mode {
         10 if range == crate::dmm::OHM600 => Some("600M\u{3a9}"),
+        // (The status bar's F21 has no "/".)
+        9 if range == crate::dmm::NA => Some("nA"),
         0..=10 | 13 => {
             let code = Some(range_code(mode, r));
             range_items(crate::dmm::button_of(mode)).iter().find(|it| it.1 == code).map(|it| it.0)
@@ -1661,14 +1673,18 @@ fn range_status(s: &str) {
     sf::label(sf::F21, rect(BAR_X, 1, 105, 32), s, STATUS_FG, BAR, 1, sp);
 }
 
-fn range_rect(i: usize) -> sf::Rect {
+fn range_rect(b: Button, i: usize) -> sf::Rect {
     if i >= 8 {
         // The Ohm page's 600 Mohm item: the note row (141..177, free on
-        // that page), two columns wide.
-        return rect(8, 141, 228, 36);
+        // that page), two columns wide; the Current page's nA item: left of
+        // Fuse check.
+        return rect(8, 141, if b == Button::Amp { 148 } else { 228 }, 36);
     }
     rect(8 + (i % 4) as i16 * 117, 50 + (i / 4) as i16 * 46, 112, 40)
 }
+
+/// The Current Settings page's nA item (dmm::NA): it measures at V/\u{3a9}.
+pub const NA_LABEL: &str = "nA V/\u{3a9}";
 
 /// The 600 Mohm item of the Resistor Settings page (dmm::OHM600), its index
 /// in `range_items(Button::Ohm)`, and the line in place of the test-current
@@ -1708,8 +1724,8 @@ pub fn range_page(b: Button, sel: Option<usize>, sub: u8, note: Option<(&str, bo
     sf::glyphs(sf::TEXT22, rect(0, 0, 480, 40), title, STATUS_FG, 0x2966, 8, 0);
     for (i, (name, _)) in range_items(b).iter().enumerate() {
         let c = if Some(i) == sel { SEL } else { 0x2966 };
-        sf::rbox(range_rect(i), 6, c, BG);
-        sf::glyphs(sf::TEXT22, range_rect(i), name, STATUS_FG, c, 8, 0);
+        sf::rbox(range_rect(b, i), 6, c, BG);
+        sf::glyphs(sf::TEXT22, range_rect(b, i), name, STATUS_FG, c, 8, 0);
     }
     if let Some((t, warn)) = note {
         range_note(t, warn);
@@ -1934,7 +1950,7 @@ fn range_press_item(b: Button, t: u8, sel: Option<usize>, sub: u8) -> Option<(sf
     let (r, name, selected) = match t {
         RP_WAVE => (WAVE_BTN, crate::tr!("Wave"), false),
         RP_INRUSH => (INRUSH_BTN, crate::tr!("Inrush"), false),
-        i if (i as usize) < items.len() => (range_rect(i as usize), items[i as usize].0, sel == Some(i as usize)),
+        i if (i as usize) < items.len() => (range_rect(b, i as usize), items[i as usize].0, sel == Some(i as usize)),
         RP_ERR.. => match (t - RP_ERR, b) {
             (k @ 0..=1, Button::Ohm) => (rect([8, 244][k as usize], 182, 228, 38), OHM_VARS[k as usize], k == sub),
             (k @ (0 | 1 | 3 | 6), Button::Volt | Button::Amp) => {
@@ -1962,7 +1978,7 @@ fn range_press_item(b: Button, t: u8, sel: Option<usize>, sub: u8) -> Option<(sf
 pub fn range_hit(b: Button, sel: Option<usize>, x: u16, y: u16) -> Option<Result<usize, u8>> {
     let (x, y) = (x as i16, y as i16);
     for i in 0..range_items(b).len() {
-        let r = range_rect(i);
+        let r = range_rect(b, i);
         // 2 px (x) / 3 px (y) of slop: the 5 / 6 px gaps split between buttons.
         if x >= r.x - 2 && x < r.x + r.w + 2 && y >= r.y - 3 && y < r.y + r.h + 3 {
             return Some(Ok(i));
@@ -2039,7 +2055,7 @@ const T_ROW_H: i16 = 36;
 /// Button rectangle of a temperature-page code (None: not on this page).
 pub fn temp_rect(sensor: u8, code: u8) -> Option<sf::Rect> {
     Some(match code {
-        0..=7 => range_rect(code as usize),
+        0..=7 => range_rect(Button::Volt, code as usize),
         TK_MINUS => rect(132, T_ROW_Y, 72, T_ROW_H),
         TK_OFFS => rect(210, T_ROW_Y, 186, T_ROW_H),
         TK_PLUS => rect(402, T_ROW_Y, 70, T_ROW_H),

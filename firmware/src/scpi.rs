@@ -1165,6 +1165,7 @@ pub fn range_si(mode: u8, r: i8) -> Option<f32> {
     const P10: [f32; 8] = [1.0, 10.0, 100.0, 1e3, 1e4, 1e5, 1e6, 1e7];
     let p = P10[r.min(7)];
     Some(match mode {
+        9 if r == crate::dmm::NA as usize => NA_SI,
         0 | 1 if r >= 3 => 1000.0,
         0 | 1 => 6.0 * p,
         2 | 3 => [0.06, 0.6][r.min(1)],
@@ -1210,6 +1211,10 @@ pub fn pow10f(e: i32) -> f32 {
     }
     v
 }
+
+/// The nA range (dmm::NA, V/ohm jack) for RANG? and the largest CURR:DC
+/// range value that selects it (MIN stays 600 uA, at the A jack).
+pub const NA_SI: f32 = 6e-7;
 
 /// The settable ranges, ascending (the MF page's items, Dmm::set_range
 /// through `range_item_code`): V 60 mV .. 1000 V, A 600 uA .. 10 A, ohm

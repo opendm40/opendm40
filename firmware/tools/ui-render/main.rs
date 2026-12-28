@@ -2786,9 +2786,9 @@ fn main() {
     }
     for b in [Button::Volt, Button::Amp, Button::Ohm] {
         for note in [None, Some((dmm::MV_AUTO_WARN, true)), Some((crate::tr!("AUTO+ recommended: never steps to mV"), false))] {
-            // The app draws a note on the Voltage page only; the Resistor
-            // page's note row holds its 600 Mohm item.
-            if b == Button::Ohm && note.is_some() {
+            // The app draws a note on the Voltage page only; the Resistor and
+            // Current pages' note row holds their 600 Mohm / nA item.
+            if b != Button::Volt && note.is_some() {
                 continue;
             }
             for sub in 0..4u8 {
@@ -2799,10 +2799,8 @@ fn main() {
                 if b != Button::Ohm {
                     ui::wave_button();
                 }
-                // The inrush page's entry (Current Settings, same builds;
-                // the note row's right column, so not with a note: the app
-                // draws a note on the Voltage page only).
-                if b == Button::Amp && note.is_none() {
+                // The inrush page's entry (Current Settings, same builds).
+                if b == Button::Amp {
                     ui::inrush_button();
                 }
                 ck.check_opts(&format!("range/{}/{}/{sub}", n, note.map_or("-", |x| x.0)), &page_regions, false);

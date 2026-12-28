@@ -62,7 +62,8 @@ pub fn spec(mode: u8, range: i8, acdc: bool, tc: bool, f: bool) -> Option<Spec> 
         return tc.then_some(Spec { pct: if f { 150 } else { 100 }, n: 5, abs: true, decade: 0 });
     }
     // The experimental 600 Mohm (ohm r7, dmm::OHM600): no spec.
-    if mode == 10 && range > 6 {
+    // nA (dmm::NA, uA r6) neither.
+    if range > 5 && (mode == 9 || (mode == 10 && range > 6)) {
         return None;
     }
     let m = *MODE_ROW.get(mode as usize)?;
