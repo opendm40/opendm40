@@ -4751,7 +4751,7 @@ impl App {
                 self.meter.rel_off();
             }
             Rng::Hold => self.dmm.hold_range(true),
-            Rng::Value(x) if matches!(cur, 7..=9) && x > 0.0 && x <= s::NA_SI => {
+            Rng::Value(x) if matches!(cur, 7..=9) && x > 0.0 && x <= s::NA_MAX => {
                 self.dmm.set_range(clk, Some(dmm::NA_ITEM));
                 self.meter.rel_off();
             }
@@ -4773,7 +4773,7 @@ impl App {
             }
             // 600 Mohm: its digits follow the value and its conversions are
             // fixed (dmm.rs Ohm600): a resolution sets nothing.
-            Rng::Res(_) if dmm::is_ohm600(self.dmm.hy_mode(), self.dmm.range()) => {}
+            Rng::Res(_) if dmm::is_ohm600(self.dmm.hy_mode(), self.dmm.range()) || dmm::is_na(self.dmm.hy_mode(), self.dmm.range()) => {}
             Rng::Res(x) => {
                 // MAX (inf) or at least the 60000-count step: FAST; MIN, DEF
                 // (NaN) or finer: the +1 digit rate.

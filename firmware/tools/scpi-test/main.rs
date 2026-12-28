@@ -258,8 +258,9 @@ fn set_commands() {
     }
     // The nA range (dmm::NA, V/ohm jack): by a value up to 600 nA (app.rs
     // scpi_range), RANG? 600 nA; MIN stays the A jack's 600 uA.
-    check(matches!(s.handle(b"CURR:RANG 600E-9", 1), Out::Instr(Cmd::Range(_, Rng::Value(v))) if v > 0.0 && v <= scpi::NA_SI), "CURR:RANG 600E-9: nA");
-    check(matches!(s.handle(b"CONF:CURR:DC 100e-9", 1), Out::Instr(Cmd::Conf(_, Rng::Value(v), None)) if v > 0.0 && v <= scpi::NA_SI), "CONF:CURR:DC 100e-9: nA");
+    check(matches!(s.handle(b"CURR:RANG 600E-9", 1), Out::Instr(Cmd::Range(_, Rng::Value(v))) if v > 0.0 && v <= scpi::NA_MAX), "CURR:RANG 600E-9: nA");
+    check(matches!(s.handle(b"CONF:CURR:DC 100e-9", 1), Out::Instr(Cmd::Conf(_, Rng::Value(v), None)) if v > 0.0 && v <= scpi::NA_MAX), "CONF:CURR:DC 100e-9: nA");
+    check(matches!(s.handle(b"CURR:RANG 0.0000006", 1), Out::Instr(Cmd::Range(_, Rng::Value(v))) if v <= scpi::NA_MAX), "CURR:RANG 0.0000006: nA");
     check(matches!(s.handle(b"CURR:RANG MIN", 1), Out::Instr(Cmd::Range(_, Rng::Value(v))) if v == 0.0), "CURR:RANG MIN: 0, not nA");
     check(scpi::range_si(9, 6) == Some(scpi::NA_SI) && scpi::range_si(9, 0) == Some(600e-6), "RANG? on nA / 600 uA");
     check(matches!(s.handle(b"DBG:OHM6?", 0), Out::Dbg(scpi::Dbg::Ohm6(None))), "DBG:OHM6?");

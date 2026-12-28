@@ -583,7 +583,8 @@ switches the shunt inside.
   the **V/Ω** jack and **COM**, digits from 0.01 nA. About 1.4 kΩ in series, no
   accuracy spec, no fuse and no alerts: only for circuits that limit the
   current themselves. It takes its zero for about 5 s first; choose it again
-  for a new zero.
+  for a new zero. Open leads read about 0.1 nA. Above about 0.5 µA the unit
+  becomes µA, and REL turns off.
 
 The A function starts on a mA range in autorange. In AUTO, a current too
 large for the µA or mA ranges moves straight to the 6 A range. On a fixed µA

@@ -5,9 +5,9 @@ input at 0 V and passes the current through one of the divider resistors, so
 that resistor adds nothing to the burden: the circuit under test sees the
 input protection only, 1.36 kΩ.
 
-Not a feature of the firmware: the rows below were written by a test build
-that overwrites bytes of the DC mV row (not in main). One unit, room
-temperature.
+The measurements were made with a test build that overwrites bytes of the DC
+mV row (not in the repository). One unit, room temperature. The firmware's nA
+range built from them: §8.
 
 | | V/Ω jack, this mode | A jack, 600 µA range |
 |---|---|---|
@@ -165,15 +165,27 @@ input open removes it: about 0.01 nA through 9 MΩ, 0.5 .. 1 nA through
 - A mains or other high voltage on the jack in this mode.
 - Negative currents, AC, other units.
 
-## 8. What a firmware mode needs
+## 8. The firmware's nA range
 
-1. The three rows of §2, autorange between them and the leg values of §3 from
-   the calibration record.
-2. A zero through the relay on entry and on request, with PS8 closed.
-3. The 0.10 nA from the jack side as a separate constant, after its
-   temperature dependence is known.
-4. An overload rule: RLU away from 0 V means OP3 no longer holds the input;
-   open the relay.
-5. Another way to do the A-JACK check
-   ([power-meter-and-misconnect.md](power-meter-and-misconnect.md)): in DC mV
-   it uses the comparator, which is off here.
+`NA` in [`dmm.rs`](../src/dmm.rs): HY3131 mode 9 range 6, chosen by hand only
+(Current Settings > **nA V/Ω**, or `CURRent:RANGe` of 600 nA or less). The
+measurements above are from the test build; the range itself has run in the
+emulator only ([natest.py](../../emu/hy3131/natest.py),
+[natouchtest.py](../../emu/hy3131/natouchtest.py)).
+
+- **Row:** §2 with R22 = 0x16 (a result per 200 ms). The legs come from the
+  calibration record as in §3.
+- **Zero:** on entry and on each new choice, PS8 closed, relay open: per leg 2
+  results dropped, 4 averaged. Then the relay closes, 4 results dropped. The
+  first reading comes after about 4.6 s, below 400 nA about 5.8 s (counted).
+- **Autorange:** the next leg above 0.6 V, the one before below 40 mV
+  (100 kΩ) or 5 mV (1 kΩ); 2 results dropped after each switch.
+- **Overload:** 0L above 618 µA. The relay stays closed, as in ohm.
+
+Not done:
+
+- The 0.10 nA from the jack side (§5) stays in the reading.
+- No wrong-connection alerts: the A-JACK check
+  ([power-meter-and-misconnect.md](power-meter-and-misconnect.md)) needs the
+  comparator, which is off here.
+- No check that OP3 still holds RLU at 0 V.

@@ -2,7 +2,7 @@
 """opendm40 nA range (dmm.rs NA: V/ohm jack, OP3 as a transimpedance amplifier) in the emulator: a
 schedule of currents (isrcv) from 0.1 nA to 600 uA, both signs and an overload, read over FETCh?; the
 model gives each leg a zero of its own (HY3131.cs NaZeroMv), so a missed zero or a wrong leg shows.
-Then a new zero under current, and DC V, 600 ohm and the A jack after it. No claim about the analog
+Then a new zero under current, REL over a leg change, and DC V, 600 ohm and the A jack after it. No claim about the analog
 behaviour: the model is ideal.
 
     emu/hy3131/natest.py [--app ELF] [--port P] [--shots DIR]
@@ -33,6 +33,7 @@ with open(SCRIPT, 'w') as f:
         f.write('%g dmm isrcv:%g\n' % (T0 + i * DT, a))
         if A.shots:
             f.write('%g shot %s/na-%d.png\n' % (T0 + i * DT + DT - 0.5, os.path.abspath(A.shots), i))
+    f.write('%g dmm isrcv:3e-6\n' % (T0 + len(STEPS) * DT + 14))
 run = subprocess.Popen([sys.executable, os.path.join(EMU, 'run.py'), 'fwrs', '--app', A.app, '--fast', '--usbip', '0.01', '--usbip-port', str(A.port),
                         '--name', 'natest%d' % A.port, '--dmm', 'isrcv:0', '--script', SCRIPT, '--run-for', '140'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -75,6 +76,16 @@ try:
     time.sleep(7)
     v = float(q('FETC?'))
     check(abs(v - 2e-8) < 2e-10, 'chosen again under 20 nA: %+.4e' % v)
+    # REL on in nA; the current then goes to uA (the script): REL ends with the unit, nA stays.
+    q('DBG:TAP 440,224;:SYST:ERR?')
+    time.sleep(1.5)
+    check(abs(float(q('FETC?'))) < 2e-10, 'REL on: ' + q('FETC?'))
+    end = time.time() + 40
+    v = 0
+    while time.time() < end and abs(v - 3e-6) > 1e-8:
+        time.sleep(0.4)
+        v = float(q('FETC?'))
+    check(abs(v - 3e-6) <= 1e-8 and float(q('CURR:RANG?')) == 6e-7, '20 nA -> 3 uA under REL: %+.4e, still nA' % v)
     q('CURR:RANG:AUTO ON;:SYST:ERR?')
     time.sleep(2)
     check(float(q('CURR:RANG?')) > 1e-4 and q('CURR:RANG:AUTO?') == '1', 'AUTO leaves for the A jack: ' + q('CURR:RANG?'))
@@ -84,7 +95,8 @@ try:
     check(float(q('RES:RANG?')) == 600, 'then 600 ohm')
     q('CONF:VOLT:DC;:SYST:ERR?')
     time.sleep(2)
-    check(abs(float(q('FETC?'))) < 1, 'then DC V: ' + q('FETC?'))
+    v = float(q('FETC?'))  # 3 uA into 10 Mohm: the model source's 10 V limit
+    check(abs(v - 10) < 0.05, 'then DC V: %g' % v)
 finally:
     run.terminate()
     run.wait()

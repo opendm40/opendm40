@@ -1215,6 +1215,8 @@ pub fn pow10f(e: i32) -> f32 {
 /// The nA range (dmm::NA, V/ohm jack) for RANG? and the largest CURR:DC
 /// range value that selects it (MIN stays 600 uA, at the A jack).
 pub const NA_SI: f32 = 6e-7;
+/// (0.0000006 parses to an ulp more.)
+pub const NA_MAX: f32 = 6.0006e-7;
 
 /// The settable ranges, ascending (the MF page's items, Dmm::set_range
 /// through `range_item_code`): V 60 mV .. 1000 V, A 600 uA .. 10 A, ohm

@@ -72,7 +72,7 @@ All documentation of opendm40, by reader. Start at the
   the FTP-FTN pre-filter capacitor, the AC V coupling and compensation switches, measured.
 - [vohm-current-2026-12-28.md](../firmware/docs/vohm-current-2026-12-28.md):
   current through the V/Ω jack from 0.1 nA, OP3 as a transimpedance amplifier:
-  registers, accuracy, zero, limits (measured, not in the firmware).
+  registers, accuracy, zero, limits; the nA range built from it.
 - [ohm-600m.md](../firmware/docs/ohm-600m.md): the experimental 600 MΩ range:
   method, the V/Ω node's leak, device checks.
 - [dac-adc-paths.md](../firmware/docs/dac-adc-paths.md): DAC to ADC paths for

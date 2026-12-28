@@ -573,6 +573,11 @@ pub const MV_AUTO_WARN: &str = crate::tr!("AUTO starts on mV: AUTO+ is safer");
 /// ~2 counts of the 60000-count format: V / mV / A 60.4 codes per count,
 /// mA 30.2, uA 28.7, ohm 75.5, ohm r6 119.8 (see the +1 digit table).
 fn avg_cfg(rate: Rate, acdc: bool, mode: u8, range: i8) -> Option<(usize, i32, bool)> {
+    // nA, whatever the rate: one result is ~30 pA of noise (190 codes on
+    // 1.11 Mohm).
+    if is_na(mode, range) {
+        return Some((4, 1_000, false));
+    }
     if acdc || rate == Rate::Fast {
         return None;
     }
@@ -580,8 +585,6 @@ fn avg_cfg(rate: Rate, acdc: bool, mode: u8, range: i8) -> Option<(usize, i32, b
         (1, 0..=2) | (3, 1) => (8, 120, true),
         (1 | 3 | 7, _) => (1, 120, false),
         (8, _) => (1, 60, false),
-        // nA: one result is ~30 pA of noise (190 codes on 1.11 Mohm).
-        (9, NA) => (4, 1_000, false),
         (9, _) => (1, 57, false),
         (10, 0) => (16, 150, false),
         (10, 1..=3) => (16, 150, true),
@@ -791,7 +794,7 @@ pub fn is_na(mode: u8, range: i8) -> bool {
 }
 /// From the row write to the first reading: the three zeros (drop + keep
 /// results of 200 ms each), the relay and the first result.
-const NA_FIRST_MS: u64 = 5_000;
+const NA_FIRST_MS: u64 = 6_000;
 const NA_ROW: [u8; hy::CFG_LEN] = {
     let mut c = CFG_F3[1];
     c[0x00] = 0x00; // R20: comparator off (on, AD1 gives no results with R31 0xC7)
@@ -2880,6 +2883,7 @@ impl Dmm {
     /// is refused in AC+DC (its HY3131 mode alternates).
     /// nA: 18, no source for the logger (its legs switch).
     pub fn mode(&self) -> u8 {
+        // (18 = pw::FUNC, no source either.)
         if is_na(self.mode, self.range) { 18 } else { self.func() }
     }
     /// The HY3131 mode currently configured (AC+DC: the current phase).
@@ -3250,7 +3254,7 @@ impl Dmm {
         if dc_rows {
             row[2] = self.dc_r22();
         }
-        let restart = dc_rows && row[2] == self.r22 && row[3] & 0x80 != 0;
+        let restart = (dc_rows || na) && row[2] == self.r22 && row[3] & 0x80 != 0;
         self.jwin = 0;
         if sentinel::ad1_last(kind, &row) || ((self.probe || restart) && row[3] & 0x80 != 0) {
             let mut c = row;
@@ -4443,7 +4447,8 @@ impl Dmm {
         if self.pw.on {
             return; // the power meter's ranges: its own page / SCPI
         }
-        self.manual = manual;
+        // (nA is manual only: REL off or a BT reset must not leave its jack.)
+        self.manual = manual || is_na(self.mode, self.range);
     }
 
     /// Manual range from the MF popup: V items 600 mV, 6, 60, 600, 1000 V
@@ -4675,7 +4680,7 @@ impl Dmm {
                         self.a_auto = 1;
                     }
                     let mut unit = (self.mode - 4) % 3;
-                    let mut rr = self.range;
+                    let mut rr = self.range & 1; // (nA, r6: 600 uA)
                     if r == 7 && unit == 2 {
                         unit = 1;
                         rr = 0;
@@ -5530,6 +5535,7 @@ impl Dmm {
         self.o6.ph = NA_TOP;
         self.o6.hn = NA_SKIP;
         self.o6.open_run = 1;
+        self.rd_pending = true; // chosen again: no reading of before the zeros
     }
 
     /// nA, one AD1 result with the relay open: the zero of each leg from
@@ -5553,6 +5559,10 @@ impl Dmm {
             self.na_leg(NA_TOP, NA_SKIP_RELAY);
             relay_pa(clk, 1);
             self.pa_now = Some(1);
+            // The A ranges after it come from the ohm network, as from
+            // another function (`precondition`).
+            self.a_blind = true;
+            self.sent_mode = 255;
         }
     }
 
@@ -8372,9 +8382,12 @@ mod tests {
     /// nA: the leg from the calibration, the parallel 10 Mohm taken out.
     #[test]
     fn na_leg_from_gains() {
-        let par = |r: f32| r * 1e7 / (r + 1e7);
+        // Gains as the calibration finds them: the resistor x the AD1 gain;
+        // a 10 Mohm of 9.95 M.
+        let (mv1, r10) = (1.013f32, 9.95e6f32);
+        let par = move |r: f32| r * r10 / (r + r10);
         for (leg, r) in [(0u8, 1.11e6f32), (1, 1.0e5), (2, 1.0e3)] {
-            let got = na_leg_ohm(leg, par(r) / NA_NOM[leg as usize].0 * 0.995, 0.995, 0.995);
+            let got = na_leg_ohm(leg, par(r) / NA_NOM[leg as usize].0 * mv1, r10 / 1e7 * mv1, mv1);
             assert!((got / r - 1.0).abs() < 1e-5, "leg {leg}: {got}");
         }
     }
