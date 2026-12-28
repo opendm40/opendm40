@@ -5513,7 +5513,8 @@ impl Dmm {
 
     /// nA: switch to `leg` (AD1 restarted, `skip` results dropped).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", link_section = ".text.a2.na")]
+    // (memprobe has its own code in region A2, and room in B.)
+    #[cfg_attr(all(target_os = "none", not(feature = "memprobe")), link_section = ".text.a2.na")]
     fn na_leg(&mut self, leg: u8, skip: u8) {
         let [c, d] = NA_LEG[leg as usize];
         hy::write(0x23, &[NA_ROW[3] & !0x80]);
@@ -5528,7 +5529,7 @@ impl Dmm {
 
     /// nA, the row write: the zeros first (relay open), the row's leg.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", link_section = ".text.a2.na")]
+    #[cfg_attr(all(target_os = "none", not(feature = "memprobe")), link_section = ".text.a2.na")]
     fn na_start(&mut self) {
         self.o6.restart();
         self.o6.a = 0;
@@ -5541,7 +5542,7 @@ impl Dmm {
     /// nA, one AD1 result with the relay open: the zero of each leg from
     /// the row's down, then the relay closes on the least sensitive one.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", link_section = ".text.a2.na")]
+    #[cfg_attr(all(target_os = "none", not(feature = "memprobe")), link_section = ".text.a2.na")]
     fn na_zero(&mut self, clk: &mut Clock, code: i32) {
         let leg = self.o6.ph;
         self.o6.a += code;
