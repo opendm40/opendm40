@@ -1,0 +1,179 @@
+# Current through the V/Ω jack: 0.1 nA to 0.6 mA with OP3 as a transimpedance amplifier (2026-12-28)
+
+The HY3131 can measure current at V/Ω–COM without new parts. OP3 holds the
+input at 0 V and passes the current through one of the divider resistors, so
+that resistor adds nothing to the burden: the circuit under test sees the
+input protection only, 1.36 kΩ.
+
+Not a feature of the firmware: the rows below were written by a test build
+that overwrites bytes of the DC mV row (not in main). One unit, room
+temperature.
+
+| | V/Ω jack, this mode | A jack, 600 µA range |
+|---|---|---|
+| Resistance in the circuit | 1.36 kΩ | 47.5 Ω shunt |
+| Last digit | noise 0.03 nA per reading (1.11 MΩ leg) | 10 nA |
+| Upper limit | 0.62 mA (reading, calculated), 1.5 mA (OP3) | 600 µA |
+
+It suits nA and low µA from high-impedance sources (leakage, photodiodes,
+flame ionisation). From about 100 µA the A jack is the better input.
+
+## 1. Circuit
+
+```
+ V/Ω ── PTC ── relay ── 1k ── RLD ── RLU ──[ leg ]── PA7 / PA6 / PA4 ── DS bus ── OP3 out
+                                      │                    │
+                           PA5 (FS) ──┴── OP3 −            └── SENSE ── OP1 + ── AD1
+                                          OP3 + = AGND = COM
+```
+
+- OP3 drives the DS bus and through it the far end of the leg. Its feedback
+  (FB) comes from RLU through the PA5 resistor, which carries no current, so
+  OP3 keeps RLU at AGND.
+- AD1 reads the far end through a separate switch (SENSE), so the resistance
+  of the DS switch is outside the measurement.
+- I = (V(RLU) − V(far end)) / R(leg). A current into V/Ω gives a negative
+  far-end voltage.
+
+The input parts are from the reconstructed schematic
+([PR #347](https://github.com/opendm40/opendm40/pull/347)); switches: HY3131
+[datasheet](../../hw/datasheets/hycon-hy3131-datasheet-v10.pdf) fig. 12.2.
+
+## 2. Registers
+
+Changes to the DC mV (600 mV) row. The accuracy and burden results (§4, §6)
+were taken with R2E = 0x00 and R2F = 0x94 (PA8 floating); PS8 was added for
+the zero through the relay and gives the same readings at 10 and 220 nA.
+
+| Register | Value | Why |
+|---|---|---|
+| R20 | 0x00 | comparator off. With it on (0x90, the A-JACK check, or the stock 0xF0) and R31 = 0xC7 `READ?` returned one unchanging value; cause not found |
+| R2F | 0x95 | ENVS, SMODE4 (RLU–RLD), DS bus = OP3, PS bus = AGND |
+| R31 | 0xC7 | SAGND = 00, SFUVR = 7. With the stock 0xD7 (SAGND = 01) the input sits at +91 mV instead of 0 |
+| R2E | 0x08 | PS8: the 10 MΩ input on AGND (needed for the zero, §5) |
+| R30 | 0x80 | ACC = 0 |
+| R32 | 0x38 / 0x3A | OP1+ = SENSE (far end) / RLU (input residue) |
+
+| Leg | R2C | R2D | Reads up to |
+|---|---|---|---|
+| 1.11 MΩ, PA7 | 0x20 (FS5) | 0x50 (DS7 SS7) | 560 nA |
+| 100 kΩ, PA6 | 0x20 (FS5) | 0x05 (DS6 SS6) | 6.2 µA |
+| 1 kΩ, PA4 | 0x25 (FS5 DS4 SS4) | 0x00 | 620 µA |
+
+"Reads up to" is calculated from the overload limit of the 600 mV range
+(618 mV); the highest currents read were 220 nA, 5 µA and 529 µA. The relay is closed, as in the stock DC mV row.
+
+The 10 kΩ leg (PA5, feedback through PA4: R2C 0x52) works, but is noisier
+(0.26 mV per reading against 0.02 mV on 1 kΩ) and has a larger zero (0.68 mV).
+In current its noise equals that of the 1 kΩ leg, so it is of no use here.
+
+## 3. Leg values
+
+No separate gain calibration was made. The legs come from the unit's factory
+calibration: the gain of the ohm range that uses the leg, divided by the DC mV
+×1 gain (the AD1 path), minus the 10 MΩ that the ohm rows put in parallel
+(for 100 kΩ the parallel 10 MΩ is *inferred* from the switch table).
+
+| Leg | From calibration | Measured another way |
+|---|---|---|
+| 1.11 MΩ | 1.095 MΩ | 1.093 .. 1.095 MΩ (8.962 MΩ on the jack, the 91 mV of SAGND = 01 as the source) |
+| 100 kΩ | 99.70 kΩ | |
+| 1 kΩ | 0.9962 kΩ | |
+
+## 4. Accuracy
+
+Source: a bench supply through a series resistor (8.962 MΩ + 99.52 kΩ,
+99.52 kΩ, or 9.986 kΩ; measured with a UT61E+). Reference: the UT61E+, or the
+supply's set voltage where noted. Zero subtracted.
+
+| Current | DM40 | Reference | Error | Leg | Reference from |
+|---|---|---|---|---|---|
+| 0.11 nA | 0.102 nA | 0.110 nA | −0.008 nA | 1.11 MΩ | supply, 1 mV step |
+| 0.22 nA | 0.212 nA | 0.221 nA | −0.009 nA | 1.11 MΩ | supply, 2 mV step |
+| 1 nA | 0.992 nA | 0.992 nA | within ~1 % (noise and drift) | 1.11 MΩ | UT61E+ at the supply |
+| 10 nA | 10.01 .. 10.08 nA | 10.02 .. 10.04 nA | −0.1 .. +0.4 % | 1.11 MΩ | UT61E+ on the resistors |
+| 44 nA | 44.01 nA | 44.14 nA | −0.3 % | 1.11 MΩ | supply |
+| 110 nA | 110.25 nA | 110.35 nA | −0.1 % | 1.11 MΩ | supply |
+| 220 nA | 220.6 nA | 220.7 nA | −0.04 % | 1.11 MΩ | supply |
+| 550 nA | 553.4 nA | 551.9 nA | +0.26 % | 100 kΩ | UT61E+ on 99.52 kΩ |
+| 1 µA | 1.001 µA | 0.999 µA | +0.2 % | 100 kΩ | UT61E+ on 99.52 kΩ |
+| 4 µA | 3.999 µA | 3.993 µA | +0.15 % | 100 kΩ | UT61E+ on 99.52 kΩ |
+| 20 µA | 20.02 µA | 20.02 µA | 0.0 % | 1 kΩ | UT61E+ on 99.52 kΩ |
+| 440 µA | 440.7 µA | 441.2 µA | −0.12 % | 1 kΩ | UT61E+ on 9.986 kΩ |
+
+- For 1, 4 and 20 µA the zero was measured later in the session, not next to
+  the point; it moves these results by 0.05 .. 0.2 %.
+- Errors of 0.1 .. 0.2 % are about what the reference itself is good for.
+- The UT61E+ loads the resistor with 10 MΩ in V (corrected); in mV its input
+  is high, but across the 9 MΩ it added about 0.9 nA to the circuit. It was
+  taken off for the 10 nA reading and put on the supply for 1 nA.
+
+## 5. Zero
+
+| Condition (1.11 MΩ leg) | Far end | |
+|---|---|---|
+| Relay open, jack empty | 0.129 .. 0.131 mV | repeats to 2 pA |
+| Relay closed, jack empty | 0.232 .. 0.246 mV | 0.10 nA more, the same on the 100 kΩ leg: a current from the parts before the relay |
+| Relay closed, supply at 0 V through 9 MΩ | 0.275 .. 0.327 mV | moves about 0.03 nA in 5 min |
+
+(R2E = 0x00, R2F = 0x94.)
+
+**The relay can take the zero with the source connected**, but only with the
+10 MΩ input (PA8) on AGND. With PA8 floating about 3 % of the current passes
+the open relay (7 nA of 221 nA at 2 V). With PS8 closed:
+
+| Calculated | DM40, zero through the relay |
+|---|---|
+| 220.68 nA | 220.59 nA |
+| 10.02 nA | 10.01 nA |
+| 0.97 nA | 0.90 and 0.96 nA (2 cycles) |
+
+**The input is not exactly 0 V**: 0.05 .. 0.1 mV remain. This voltage drives
+its own current through the circuit under test, and no zero taken with the
+input open removes it: about 0.01 nA through 9 MΩ, 0.5 .. 1 nA through
+100 kΩ, 35 .. 75 nA through a short (calculated).
+
+## 6. Burden and limits
+
+1 kΩ leg, 9.986 kΩ in series:
+
+| Supply | Current | Voltage at RLU |
+|---|---|---|
+| 0.1 V | 8.80 µA | 0.14 mV |
+| 1 V | 88.0 µA | 0.31 mV |
+| 5 V | 441 µA | 0.62 mV |
+| 6 V | 529 µA | 0.67 mV |
+| 14 V | 1.23 mA (calculated) | 1.05 mV |
+| 17 V | 1.50 mA (calculated) | 2.07 mV |
+| 18 V | 1.53 mA (calculated) | 59 mV: OP3 at its limit |
+
+- Burden: 1.36 kΩ (PTC, relay, 1 kΩ; the supply's set 5 V and 6 V taken as
+  exact), the same at 441 and 529 µA. It
+  was measured on the 1 kΩ leg only.
+- At the limit OP3's output is at about −1.5 V (calculated); whether its swing or its
+  current ends there was not separated. After the overload 5 V gave the same
+  441.04 µA as before.
+- 10 nF and 1 µF across the input (9 MΩ in parallel, 10 nA, 1.11 MΩ and
+  100 kΩ legs, R31 = 0xD7, so the input at +91 mV) do not change the mean. ACC at 25 pF makes no difference. A
+  fast oscillation would not show in 0.2 s conversions; no oscilloscope was
+  used.
+
+## 7. Not measured
+
+- The zero through the relay against a true 0 A with a source connected.
+- Warm-up and temperature: the zero, the 0.10 nA and the legs.
+- A mains or other high voltage on the jack in this mode.
+- Negative currents, AC, other units.
+
+## 8. What a firmware mode needs
+
+1. The three rows of §2, autorange between them and the leg values of §3 from
+   the calibration record.
+2. A zero through the relay on entry and on request, with PS8 closed.
+3. The 0.10 nA from the jack side as a separate constant, after its
+   temperature dependence is known.
+4. An overload rule: RLU away from 0 V means OP3 no longer holds the input;
+   open the relay.
+5. Another way to do the A-JACK check
+   ([power-meter-and-misconnect.md](power-meter-and-misconnect.md)): in DC mV
+   it uses the comparator, which is off here.
