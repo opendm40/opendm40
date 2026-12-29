@@ -660,8 +660,8 @@ fn strip_cases() -> Vec<(&'static str, Reading, Option<&'static str>)> {
         ("dcua_bd_v", rd(9, val(-4444.4, 1, "\u{b5}A"), Some(val(-9.999, 3, "V")), None, false), None),
         // nA: aux2 (aux1's place has "V/ohm jack"), the widest of each leg.
         ("dcna_bd", Reading { range: dmm::NA, auto: false, ..rd(9, val(-558.88, 2, "nA"), None, Some(val(-0.76, 2, "mV")), false) }, None),
-        ("dcna_bd_ua", Reading { range: dmm::NA, auto: false, ..rd(9, val(-618.88, 2, "\u{b5}A"), None, Some(val(-841.7, 1, "mV")), false) }, None),
-        ("dcna_bd_ol", Reading { range: dmm::NA, auto: false, ..rd(9, ol(2, "\u{b5}A"), None, Some(ol(1, "mV")), false) }, None),
+        ("dcna_bd_ua", Reading { range: dmm::NA, auto: false, ..rd(9, val(-618.88, 2, "\u{b5}A"), None, Some(val(-840.0, 0, "mV")), false) }, None),
+        ("dcna_bd_ol", Reading { range: dmm::NA, auto: false, ..rd(9, ol(2, "\u{b5}A"), None, Some(ol(0, "mV")), false) }, None),
         ("dcma_bd_ol", rd(8, ol(3, "mA"), Some(ol(2, "mV")), None, false), None),
         ("dcma_bd_loop", rd(8, val(-24.0, 3, "mA"), Some(val(-12.00, 2, "mV")), Some(val(125.0, 1, "%")), false), None),
         ("aca_bd", rd(4, val(9.9999, 4, "A"), Some(val(99.999, 3, "kHz")), Some(val(999.9, 1, "mV")), false), None),

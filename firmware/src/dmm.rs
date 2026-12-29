@@ -848,9 +848,15 @@ fn na_leg_ohm(leg: u8, g: f32, g10: f32, mv1: f32) -> f32 {
 /// Per leg: the ohm row's nominal (ohm) and its gain in the calibration
 /// record (r4, r3, r1); amps to the shown unit, decimals, the unit.
 const NA_NOM: [(f32, u32); 3] = [(1.0e6, 0x134), (1.0e5, 0x130), (1.0e3, 0x128)];
-/// The input's resistance (ohm, measured): the burden voltage is I x this,
-/// in mV; 2 decimals, 1 on the 1 kohm leg (0.84 V at full scale).
+/// The input's resistance (ohm, measured): the burden voltage is I x this.
 const NA_OHM: f32 = 1360.0;
+/// The burden voltage shown, mV and decimals: two significant digits (the
+/// PTC, most of NA_OHM, changes with temperature).
+fn na_burden(a: f32, leg: u8) -> (f32, u8) {
+    let v = a * (NA_OHM * 1e3);
+    let r = if v < 0.0 { -5.0 } else { 5.0 };
+    (if v.abs() < 100.0 { v } else { (((v + r) * 0.1) as i32 * 10) as f32 }, 2 - leg)
+}
 const NA_SHOW: [(f32, u8, &str); 3] = [(1e9, 2, "nA"), (1e6, 3, "\u{b5}A"), (1e6, 2, "\u{b5}A")];
 
 /// The 600 Mohm phase cycle and its RAM-only tuning (SCPI DBG:OHM6).
@@ -5606,7 +5612,8 @@ impl Dmm {
         let mut rd = self.reading(main, a);
         if self.burden_show {
             // aux2 as in AC A: the "V/ohm jack" label has aux1's place.
-            rd.aux2 = Some(Val { v: a * (NA_OHM * 1e3), dec: 2 - leg / NA_TOP, unit: "mV", ..main });
+            let (v, dec) = na_burden(a, leg);
+            rd.aux2 = Some(Val { v, dec, unit: "mV", ..main });
         }
         Some(rd)
     }
@@ -8407,6 +8414,13 @@ mod tests {
     #[test]
     fn na_item() {
         assert!(is_na(9, NA) && !is_na(9, 1) && !is_na(8, NA));
+        // The burden voltage: two significant digits.
+        assert_eq!(na_burden(600e-6, 2), (820.0, 0));
+        assert_eq!(na_burden(-600e-6, 2), (-820.0, 0));
+        assert_eq!(na_burden(100e-6, 2), (140.0, 0));
+        let (v, dec) = na_burden(3e-6, 1);
+        assert!((v - 4.08).abs() < 1e-3 && dec == 1);
+        assert_eq!(na_burden(5e-8, 0).1, 2);
         assert_eq!((NA_ROW[0], NA_ROW[0x0E], NA_ROW[0x0F], NA_ROW[0x11]), (0, 0x08, 0x95, 0xC7));
     }
 

@@ -90,8 +90,9 @@ the relay and gives the same readings at 10 and 220 nA.
 - **Autorange:** the next leg above 0.6 V, the one before below 40 mV
   (100 kΩ) or 5 mV (1 kΩ); 2 results dropped after each switch.
 - **Overload:** 0L above 618 µA. The relay stays closed, as in Ω.
-- **Burden voltage** (when switched on, and `FETCh:BURDen?`): I × 1.36 kΩ. The
-  input's own voltage (§6) and the PTC's change with temperature are not in it.
+- **Burden voltage** (when switched on, and `FETCh:BURDen?`): I × 1.36 kΩ, shown
+  with two significant digits because the PTC changes with temperature. The
+  input's own voltage (§6) is not in it.
 - **Accuracy label:** follows the leg. Between 5 and 6 µA on the way down the
   1 kΩ leg is still in use and the label is ±(1 % + 10 d).
 - **No wrong-connection alerts:** the A-JACK check
