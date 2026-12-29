@@ -364,6 +364,21 @@ now: no AD2 / AD3 in a row whose AD1 value is shown. Owner: measure the effect, 
 - [ ] If stable: a per-range correction (offset / gain) applied only while AD2 / AD3 run, measured at first entry
   (as method C's zero) or fixed per range; then re-allow the A-jack negative leg and similar AD2 uses.
 
+## nA range (current through V/ohm, PR #359): errors measured 2026-12-29, queued, not started
+
+- [ ] 1 kohm leg (above ~6 uA): measure the leg against RLU, not AGND. The range reads low: -0.9 .. -0.5 %
+      at 9 uA, -0.2 % (+) / -0.3 % (-) at 600 uA, and the reading steps by 0.5 .. 0.9 % at the change from the 100 kohm leg.
+      The voltage at RLU grows with the current (0.14 mV at 8.8 uA, 0.31 mV at 88 uA, 0.62 mV at 441 uA)
+      and enters the result, because AD1 reads OP1O - AGND (*inferred*: the sizes fit). The DC V 6 V row
+      already has AD1 = OP1O - RLU. Check on the device with 9.985 kohm and 99.5 kohm in series, both polarities.
+- [ ] The input's own voltage (OP3 offset, 0.1 .. 0.2 mV) drives a current through the circuit under test:
+      1.7 nA with only 99.5 kohm on the jacks, ~15 nA with 10 kohm (calculated). The zero is taken with the relay open
+      and cannot remove it.
+      - Manual: one line, REL with the source off and the circuit connected.
+      - Later, maybe: a command "zero with the circuit connected": read RLU with AD1, step the OP3 reference
+        by one tap (~21 mV) to get the circuit's resistance, subtract V / R. Puts 21 mV on the circuit, wrong
+        on non-linear circuits, not tried on the device.
+
 ## Next up (groomed 2026-10-14)
 
 Replaced by [Open, by kind](#open-by-kind-2026-10-27) (2026-10-27). Its entries are items of their own below:
