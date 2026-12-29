@@ -238,8 +238,10 @@ Both directions, through 99.51 kΩ and 9.985 kΩ:
   99.51 kΩ. Not corrected.
 - **The input's own voltage** (§5): with only 99.51 kΩ on the jacks the range reads 1.5 .. 1.8 nA,
   0.17 mV over the circuit.
-- **At −0.5 µA** two readings, each the first after a zero, were 10 nA short.
-  Repeated the same way, 45 s read 492.8 .. 493.5 nA (calculated 492.7 nA).
+- **Two readings**, each the first after a zero, were short: −0.49 µA by 10 nA,
+  −0.29 µA by 3 nA.
+  Repeated, they were within 1 nA; 45 s at −0.49 µA read 492.8 .. 493.5 nA
+  (calculated 492.7 nA).
   Cause *unknown*.
 - After 0L the readings return to the same values. V-JACK? appears when the
   source stays on V/Ω after a change from nA to 600 µA.

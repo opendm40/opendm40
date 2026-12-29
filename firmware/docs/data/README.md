@@ -283,8 +283,8 @@ unknown). From 1 kΩ up the deltas are −0.006 % .. −0.012 %.
 ## nA range against a UT61E+ (2026-12-29)
 
 One DM40A with opendm40 0.5.0-dev, range nA V/Ω. A bench supply drives the V/Ω jack through a series resistor, a UT61E+
-reads the supply's voltage. Raw data: [na-range-2026-12-29.csv](na-range-2026-12-29.csv), 138 points in both directions,
-4 of them 0L.
+reads the supply's voltage. Raw data: [na-range-2026-12-29.csv](na-range-2026-12-29.csv), 125 points in both directions,
+2 of them 0L.
 
 ![Error of the nA range against the calculated current; blue: the tolerance](na-range-2026-12-29.png)
 
@@ -292,10 +292,12 @@ reads the supply's voltage. Raw data: [na-range-2026-12-29.csv](na-range-2026-12
 
 - **Calculated current:** UT61E+ voltage / (series resistor + 1.36 kΩ of the input). Series: 9.063 MΩ (with the input),
   99.51 kΩ, 9.985 kΩ. The DM40's own ohm ranges read the last two as 99.51 kΩ and 9.988 kΩ.
-- **Tolerance:** 133 of 134 readings are inside ±(0.5 % or 1 % + 10 d + 0.2 mV / series resistor), the worst at 64 % of it.
+- **Tolerance:** 122 of 123 readings are inside ±(0.5 % or 1 % + 10 d + 0.2 mV / series resistor).
 - **The one outside:** −0.49 µA, 10 nA short, the first reading after a zero (run `99k-minus-b`). Repeated in
   `99k-minus-c` it was within 1 nA. Cause *unknown*.
+  The first one of `99k-minus-a`, −0.29 µA, was 3 nA short (inside the tolerance) and did not repeat either.
 - **Resolution of the reference:** the UT61E+ shows 0.1 mV below 2.2 V: 1 nA through 99.51 kΩ, 9 nA through 9.985 kΩ.
 - **Columns:** `run` (order within a run = time), `series_ohm`, `polarity`, `supply_set_v`, `ut61e_v`, `calculated_a`,
   `dm40_a` (`OL` = overload), `delta_a`, `delta_pct` (of the magnitude, + = reads high), `leg` (the resistor in use, from
-  the switching thresholds), `note`. Points without a UT61E+ reading of their own were left out.
+  the switching thresholds), `note`. Points without a UT61E+ reading
+  of their own were measured again or left out.

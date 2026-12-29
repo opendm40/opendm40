@@ -633,7 +633,7 @@ chooses it. The **AUTO** key, another range or another function leaves it.
 | up to 600 µA | 0.01 µA | ±(1 % + 10 d) |
 
 - These are opendm40's own figures, not the manufacturer's: from the factory
-  calibration of the resistors and [134 readings on one
+  calibration of the resistors and [123 readings on one
   meter](../../firmware/docs/data/README.md#na-range-against-a-ut61e-2026-12-29).
 - The input keeps up to about 0.2 mV of its own. In a circuit of less than
   about 1 MΩ it adds a current: 2 nA at 100 kΩ, 20 nA at 10 kΩ. The accuracy
