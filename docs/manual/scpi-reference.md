@@ -394,11 +394,11 @@ Functions:
   off.
 - `:RANGe?` also reports the range while autoranging.
 - `CURRent:RANGe` and `CONFigure:CURRent:DC` with 600 nA or less select the
-  [nA range](README.md#na-range-current-through-the-vω-jack) (V/Ω jack, DC only; `RANGe?` gives
-  6E-07). `MIN` and AUTO stay at the A jack. The first `READ?` takes about
-  6 s, longer than the usual 5 s host timeout (Linux `usbtmc`, PyVISA code
-  above): give it 10 s. The same value sent again takes a new zero.
-  `:RESolution` sets nothing there.
+  [nA range](README.md#na-range-current-through-the-vω-jack) (V/Ω jack, DC
+  only); `RANGe?` gives 6E-07. The same value sent again takes a new zero.
+  The first `READ?` takes about 6 s, longer than the usual 5 s host timeout
+  (Linux `usbtmc`, PyVISA code above): set 10 s. `MIN` and AUTO stay at the
+  A jack; `:RESolution` sets nothing in this range.
 - `RESistance:RANGe` above 60 MΩ selects the experimental 600 MΩ
   (`+6.000000E+08`); `MAX` is 60 MΩ. `:RANGe:AUTO ON` leaves it. It reads
   once per ~2 s, so `READ?` may answer with a reading up to 2 s old;

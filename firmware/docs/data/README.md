@@ -16,8 +16,8 @@ calibrator's specification is known, its tolerance. A delta is meter minus calib
 | Frequency | 10 Hz .. 10 kHz | +50 ppm from 1 kHz up; ~+43 ppm also against the MR9270, so the meter's time base (inferred) |
 | Resistance | 0.01 Ω .. 4 kΩ | −0.02 .. −0.03 Ω offset up to 200 Ω; −0.006 % .. −0.012 % from 1 kΩ |
 
-The nA range (current through the V/Ω jack) was measured later, against a handheld meter and not a calibrator: within
-±(0.5 % + 10 d) up to 6 µA and ±(1 % + 10 d) up to 600 µA.
+The [nA range](#na-range-against-a-ut61e-2026-12-29) (current through the V/Ω jack) was compared with a handheld meter,
+not a calibrator: ±(0.5 % + 10 d) up to 6 µA, ±(1 % + 10 d) up to 600 µA.
 
 ## Contents
 
@@ -293,11 +293,11 @@ reads the supply's voltage. Raw data: [na-range-2026-12-29.csv](na-range-2026-12
 - **Calculated current:** UT61E+ voltage / (series resistor + 1.36 kΩ of the input). Series: 9.063 MΩ (with the input),
   99.51 kΩ, 9.985 kΩ. The DM40's own ohm ranges read the last two as 99.51 kΩ and 9.988 kΩ.
 - **Tolerance:** 122 of 123 readings are inside ±(0.5 % or 1 % + 10 d + 0.2 mV / series resistor).
-- **The one outside:** −0.49 µA, 10 nA short, the first reading after a zero (run `99k-minus-b`). Repeated in
-  `99k-minus-c` it was within 1 nA. Cause *unknown*.
-  The first one of `99k-minus-a`, −0.29 µA, was 3 nA short (inside the tolerance) and did not repeat either.
+- **Two short readings**, each the first after a zero: −0.49 µA by 10 nA (run `99k-minus-b`, the one outside the
+  tolerance) and −0.29 µA by 3 nA (`99k-minus-a`). Repeated in `99k-minus-c`, both were within 1 nA. Cause *unknown*.
 - **Resolution of the reference:** the UT61E+ shows 0.1 mV below 2.2 V: 1 nA through 99.51 kΩ, 9 nA through 9.985 kΩ.
 - **Columns:** `run` (order within a run = time), `series_ohm`, `polarity`, `supply_set_v`, `ut61e_v`, `calculated_a`,
   `dm40_a` (`OL` = overload), `delta_a`, `delta_pct` (of the magnitude, + = reads high), `leg` (the resistor in use, from
-  the switching thresholds), `note`. Points without a UT61E+ reading
-  of their own were measured again or left out.
+  the switching thresholds), `note`.
+- **Left out:** points without a UT61E+ reading of their own, unless measured again.
+- **Method, limits:** [vohm-current-2026-12-28.md](../vohm-current-2026-12-28.md).

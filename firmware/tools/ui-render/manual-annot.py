@@ -976,7 +976,6 @@ def na_wiring():
     lead(d, [com, (X + 60, com[1]), (X + 60, bot)], (30, 30, 30))
     arrow(d, (X + 268, top - 22), (X + 218, top - 22), w=3, head=10)
     d.text((X + 224, top - 46), 'I > 0', font=f, fill=BLUE)
-    text_c(d, X + 175, bot + 14, 'The part limits the current: at most 600 µA', f, fill=MID)
     save(im, 'na-wiring')
 
 

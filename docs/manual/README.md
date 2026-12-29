@@ -336,8 +336,8 @@ scope.
 
 #### New instruments
 
-- The [nA range](#na-range-current-through-the-vω-jack): direct current from
-  0.01 nA through the **V/Ω** jack, without new parts.
+- The [nA range](#na-range-current-through-the-vω-jack): direct current
+  through the **V/Ω** jack, with digits down to 0.01 nA.
 - The [power meter](#power-meter): P, S, Q, PF, frequency, Wh, VAh; DC, AC
   or AC+DC; the DC and AC parts.
 - [Inrush current](#inrush-current): the RMS of the first 100 ms and the
@@ -594,35 +594,38 @@ or mA range, an overload moves the meter to the 10 A shunt and shows
 #### nA range: current through the V/Ω jack
 
 For very small direct currents: the leakage of capacitors, diodes and
-insulation, photodiodes, sensors. It reads up to 600 µA with digits from
-0.01 nA; the smallest digit of the A jack is 10 nA.
+insulation, photodiodes, sensors. It reads up to 600 µA and shows digits down
+to 0.01 nA; the smallest digit of the **A** jack is 10 nA.
 
 ![The nA range: 12.34 nA through the V/Ω jack](img/dmm-na.png)
 
 *The nA range: 12.34 nA through the V/Ω jack.*
 
-**To choose it:** the **A** button, **MF**, then **nA V/Ω**. AUTO never
+**How to choose it:** the **A** button, **MF**, then **nA V/Ω**. AUTO never
 chooses it. The **AUTO** key, another range or another function leaves it.
 
 ![MF on the A function, then nA V/Ω](img/na-select.png)
 
 *MF on the A function, then nA V/Ω.*
 
-**To connect it:** the circuit goes between **V/Ω** and **COM**, not to the
-**A** jack.
+**How to connect it:** the source and the part under test in series between
+**V/Ω** and **COM**. The **A** jack stays free.
 
 ![The wiring: source, part under test, V/Ω, COM](img/na-wiring.png)
 
 *The wiring: source, part under test, V/Ω, COM.*
 
-- **No fuse and no alerts here.** Connect only a circuit that limits the
-  current itself, never a voltage source directly: the input is only 1.4 kΩ.
-- The first reading comes after about 6 s: the meter takes its zero with the
-  input disconnected inside, so the circuit can stay connected. Choose
+**What to know:**
+
+- The first reading comes after about 6 s. The meter first takes its zero with
+  the input disconnected by a relay, so the circuit can stay connected. Choose
   **nA V/Ω** again for a new zero.
 - Current into **V/Ω** reads positive.
-- Above about 0.5 µA the unit becomes µA, and REL turns off. Above about
-  620 µA it shows **0L**.
+- Above about 0.56 µA the unit becomes µA and REL turns off. Above about
+  620 µA the meter shows **0L**.
+- The input is protected by the same PTC thermistor as in the Ω ranges. The
+  input resistance is only 1.4 kΩ, so a source of about 1 V or more connected
+  without a resistor just reads **0L**.
 
 **Accuracy** (d = the last digit shown):
 
@@ -635,17 +638,16 @@ chooses it. The **AUTO** key, another range or another function leaves it.
 - These are opendm40's own figures, not the manufacturer's: from the factory
   calibration of the resistors and [123 readings on one
   meter](../../firmware/docs/data/README.md#na-range-against-a-ut61e-2026-12-29).
-- The input keeps up to about 0.2 mV of its own. In a circuit of less than
-  about 1 MΩ it adds a current: 2 nA at 100 kΩ, 20 nA at 10 kΩ. The accuracy
-  under the unit does not include it. To take it off, switch the source off,
-  leave the circuit connected and press REL.
+- The input has about 0.2 mV of its own. In a circuit of less than about 1 MΩ
+  it adds a current that the accuracy does not include: 2 nA at 100 kΩ, 20 nA
+  at 10 kΩ. To remove it, switch the source off, leave the circuit connected
+  and press REL; this works while the unit stays nA.
 
-**How it works:** a transimpedance amplifier, a current-to-voltage converter.
-The amplifier holds the input at 0 V and passes the whole current through a
-known resistor R; the meter reads the voltage across R. The circuit under
-test does not see R, only the 1.4 kΩ of the input protection. The meter
-switches R by itself. More: [current through the V/Ω
-jack](../../firmware/docs/vohm-current-2026-12-28.md).
+**How it works:** an amplifier holds the input at 0 V and passes the whole
+current through a known resistor R; the meter reads the voltage across R (a
+transimpedance amplifier). The circuit under test does not see R, only the
+1.4 kΩ of the input protection. The meter switches R by itself. More: [current
+through the V/Ω jack](../../firmware/docs/vohm-current-2026-12-28.md).
 
 ![The amplifier of the nA range, simplified](img/na-circuit.png)
 
@@ -1307,7 +1309,7 @@ It cannot tell whether the 10 A shunt is intact: its 10 mΩ is lost in the
 - No A-JACK in continuity and diode, in DC V above the 6 V range (60 V,
   600 V, 1000 V), in AC+DC V above 6 V, in frequency below about 4 mA (6 mA
   from COM into A) or for an AC current, and in the higher capacitance
-  ranges. The power meter has no jack alerts.
+  ranges. The power meter and the nA range have no jack alerts.
 
 ![Two cases no alert can see](img/cannot-detect.png)
 

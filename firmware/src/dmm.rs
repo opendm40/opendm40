@@ -781,7 +781,7 @@ pub const OHM600_ISC: f32 = 1.047e-7;
 // ---------------------------------------------------------------------------
 // nA: DC current through the V/ohm jack (docs/vohm-current-2026-12-28.md),
 // HY3131 mode 9 range 6 (= its range page item), manual only. OP3 holds RLU (the jack behind PTC,
-// relay and 1 kohm) at AGND and passes the current through a divider leg;
+// relay and 100 ohm) at AGND and passes the current through a divider leg;
 // AD1 reads the leg's far end. Three legs with their own autorange. Entry
 // (and choosing the item again) takes the zero of every leg with the relay
 // open, then closes it.
