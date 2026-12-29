@@ -50,6 +50,8 @@ Changes per release: [CHANGELOG.md](CHANGELOG.md).
 - **Multimeter:** all 16 stock functions; 60000-count ranges and AC+DC on
   every model; AUTO AC/DC; HOLD, AutoHold, REL, MIN/MAX/AVG, limits, trend
   chart; burden voltage.
+- **nA range:** direct current from 0.01 nA to 600 µA through the V/Ω jack
+  ([how to use it](docs/manual/README.md#na-range-current-through-the-vω-jack)).
 - **Oscilloscope:** stock timebases and V/div, Auto / Normal / Single, edge,
   pulse and runt triggers; 2 and 5 mV/div; the generator as a trigger source
   and a trace; the multimeter as CH2; a protocol decoder (UART with Modbus

@@ -34,6 +34,16 @@ the three models; only the range names differ.
 | Diode | 0V~3.0V, 0Ω~1KΩ | | | ±(1%+5d) |
 | AC response | 10KHz | | | |
 
+opendm40's own rows, for a range the stock does not have:
+
+| Function | Range | Accuracy | From |
+|---|---|---|---|
+| DC current, V/Ω jack | nA, up to 6 µA | ±(0.5%+10d) | [measured](data/README.md#na-range-against-a-ut61e-2026-12-29) on one meter; the resistors are the ohm ranges' (±0.1 %), read by the DC mV path (±0.03 %) |
+| DC current, V/Ω jack | nA, 6 .. 600 µA | ±(1%+10d) | the same; the 1 kΩ resistor reads low by up to 1 % |
+
+One d is the last digit shown: 0.01 nA, 0.001 µA, 0.01 µA. The input's own
+voltage (0.2 mV over the circuit's resistance) is not in the label.
+
 The manual gives no conditions (temperature, time since calibration,
 frequency band of the AC rows, input range of the frequency row): unknown.
 

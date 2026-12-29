@@ -198,6 +198,12 @@ Calculated current: the UT61E+ voltage over the series resistor plus the
 by a UT61E+; the DM40's own ohm range reads 99.51 kΩ and 9.988 kΩ). No zero
 subtracted beyond the range's own.
 
+All points: [data/na-range-2026-12-29.csv](data/na-range-2026-12-29.csv), the
+chart and the notes in [data/README.md](data/README.md#na-range-against-a-ut61e-2026-12-29).
+From them the range's accuracy, shown under the unit:
+**±(0.5 % + 10 d) up to 6 µA, ±(1 % + 10 d) up to 600 µA**
+([dmm-accuracy.md](dmm-accuracy.md)).
+
 Positive current through 9.06 MΩ:
 
 | Current | Error | Leg |

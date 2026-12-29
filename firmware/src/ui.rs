@@ -401,7 +401,9 @@ pub fn acc_ulps(r: &Reading, a: Acc) -> Option<u32> {
     // deg F: temperature is the only function with a unit ending in F
     // besides capacitance.
     let f = v.unit.as_bytes().last() == Some(&b'F');
-    let sp = acc::spec(r.mode, r.range, r.acdc, a.tc, f)?;
+    // nA's 1 kohm leg: the one with 2 decimals in uA (dmm.rs NA_SHOW).
+    let leg = (crate::dmm::is_na(r.mode, r.range) && v.dec == 2 && v.unit != "nA") as i8;
+    let sp = acc::spec(r.mode, r.range + leg, r.acdc, a.tc, f)?;
     Some(acc::round_sig(acc::err_ulps(sp, v.v, v.dec, a.model)))
 }
 
