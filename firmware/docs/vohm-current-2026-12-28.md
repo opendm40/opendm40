@@ -5,9 +5,9 @@ input at 0 V and passes the current through one of the divider resistors, so
 that resistor adds nothing to the burden: the circuit under test sees the
 input protection only, 1.36 kΩ.
 
-The measurements were made with a test build that overwrites bytes of the DC
-mV row (not in the repository). One unit, room temperature. The firmware's nA
-range built from them: §8.
+§1 .. §7 were measured with a test build that overwrites bytes of the DC mV
+row (not in the repository); §8 is the firmware's nA range built from them and
+its own measurements. One unit, room temperature.
 
 | | V/Ω jack, this mode | A jack, 600 µA range |
 |---|---|---|
@@ -163,24 +163,23 @@ input open removes it: about 0.01 nA through 9 MΩ, 0.5 .. 1 nA through
 - The zero through the relay against a true 0 A with a source connected.
 - Warm-up and temperature: the zero, the 0.10 nA and the legs.
 - A mains or other high voltage on the jack in this mode.
-- Negative currents, AC, other units.
+- AC, other units.
 
 ## 8. The firmware's nA range
 
 `NA` in [`dmm.rs`](../src/dmm.rs): HY3131 mode 9 range 6, chosen by hand only
-(Current Settings > **nA V/Ω**, or `CURRent:RANGe` of 600 nA or less). The
-measurements above are from the test build; the range itself has run in the
-emulator only ([natest.py](../../emu/hy3131/natest.py),
-[natouchtest.py](../../emu/hy3131/natouchtest.py)).
+(Current Settings > **nA V/Ω**, or `CURRent:RANGe` of 600 nA or less).
+Emulator tests: [natest.py](../../emu/hy3131/natest.py),
+[natouchtest.py](../../emu/hy3131/natouchtest.py).
 
 - **Row:** §2 with R22 = 0x16 (a result per 200 ms). The legs come from the
   calibration record as in §3.
 - **Zero:** on entry and on each new choice, PS8 closed, relay open: per leg 2
   results dropped, 4 averaged. Then the relay closes, 4 results dropped. The
-  first reading comes after about 4.6 s, below 400 nA about 5.8 s (counted).
+  first reading comes after 5.2 .. 6.1 s.
 - **Autorange:** the next leg above 0.6 V, the one before below 40 mV
   (100 kΩ) or 5 mV (1 kΩ); 2 results dropped after each switch.
-- **Overload:** 0L above 618 µA. The relay stays closed, as in ohm.
+- **Overload:** 0L above 618 µA (616 µA reads, 635 µA is 0L). The relay stays closed, as in ohm.
 
 Not done:
 
@@ -189,3 +188,52 @@ Not done:
   ([power-meter-and-misconnect.md](power-meter-and-misconnect.md)) needs the
   comparator, which is off here.
 - No check that OP3 still holds RLU at 0 V.
+- The 1 kΩ leg is read against AGND, not RLU (see below).
+
+### Measured (2026-12-29)
+
+A bench supply through a series resistor, a UT61E+ on the supply's terminals.
+Calculated current: the UT61E+ voltage over the series resistor plus the
+1.36 kΩ of the input. Resistors: 9.06 MΩ, 99.51 kΩ and 9.985 kΩ (the last two
+by a UT61E+; the DM40's own ohm range reads 99.51 kΩ and 9.988 kΩ). No zero
+subtracted beyond the range's own.
+
+Positive current through 9.06 MΩ:
+
+| Current | Error | Leg |
+|---|---|---|
+| 0.03 .. 2 nA | −0.017 .. +0.006 nA | 1.11 MΩ |
+| 3 .. 8 nA | −0.18 .. +0.10 % | 1.11 MΩ |
+| 22 .. 541 nA | −0.03 .. −0.06 % | 1.11 MΩ |
+| 0.56 .. 2 µA | +0.20 .. +0.22 % | 100 kΩ |
+
+Both directions, through 99.51 kΩ and 9.985 kΩ:
+
+| Current | Series | Error, + | Error, − | Leg |
+|---|---|---|---|---|
+| 0.1 .. 0.5 µA | 99.51 kΩ | −0.1 .. 0 % | −0.3 .. +0.1 % | 1.11 MΩ |
+| 0.7 .. 1 µA | 99.51 kΩ | +0.3 .. +0.4 % | +0.2 .. +0.3 % | 100 kΩ |
+| 2 .. 5.8 µA | 99.51 kΩ | +0.20 .. +0.23 % | +0.21 .. +0.23 % | 100 kΩ |
+| 5.2 .. 6.1 µA | 99.51 kΩ | −0.7 .. −1.0 % | −0.3 .. −0.6 % | 1 kΩ |
+| 8.8 µA | 9.985 kΩ | −0.89 % | −0.55 % | 1 kΩ |
+| 26 µA | 9.985 kΩ | −0.59 % | −0.75 % | 1 kΩ |
+| 53 µA | 9.985 kΩ | −0.42 % | −0.73 % | 1 kΩ |
+| 88 µA | 9.985 kΩ | −0.34 % | −0.65 % | 1 kΩ |
+| 176 µA | 9.985 kΩ | −0.26 % | −0.50 % | 1 kΩ |
+| 397 µA | 9.985 kΩ | −0.21 % | −0.35 % | 1 kΩ |
+| 600 µA | 9.985 kΩ | −0.21 % | −0.29 % | 1 kΩ |
+
+- **Resistor switching:** 100 kΩ to 1 kΩ between 5.85 and 6.1 µA, back
+  between 5.2 and 4.95 µA; the reading steps down by 0.5 .. 1.2 % going up.
+- **1 kΩ leg:** the missing 0.05 .. 1.8 µA grows with the current. The voltage
+  at RLU (§6) enters the result because AD1 reads the leg against AGND
+  (*inferred*: with + current the sizes fit).
+- **100 kΩ leg:** a constant scale error, the same through 9.06 MΩ and
+  99.51 kΩ. Not corrected.
+- **The input's own voltage** (§5): with only 99.51 kΩ on the jacks the range reads 1.5 .. 1.8 nA,
+  0.17 mV over the circuit.
+- **At −0.5 µA** two readings, each the first after a zero, were 10 nA short.
+  Repeated the same way, 45 s read 492.8 .. 493.5 nA (calculated 492.7 nA).
+  Cause *unknown*.
+- After 0L the readings return to the same values. V-JACK? appears when the
+  source stays on V/Ω after a change from nA to 600 µA.
