@@ -1858,6 +1858,23 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 if(NoiseScale > 0) code += Gauss() * 25.0 * Math.Sqrt(32768.0 / Osr1) * NoiseScale;
                 return (int)Math.Round(Math.Max(-1e9, Math.Min(1e9, code + Dcos / rg * fs)));
             }
+            if(regs[0x2F] == 0x95 && regs[0x31] == 0xC7)
+            {
+                // opendm40 nA (dmm.rs NA_ROW): OP3 holds RLU at AGND, the jack current runs through the
+                // leg R2C / R2D select, AD1 reads its far end: -I x leg + the zero. Legs from the
+                // calibration record as the ohm rows see them, the 10 Mohm taken out. NaZeroMv: a
+                // made-up zero per leg, there with the relay open too; NaInOhm: PTC, relay, 1 kohm.
+                var li = regs[0x2D] == 0x50 ? 0 : regs[0x2D] == 0x05 ? 1 : 2;
+                var gm = CalGain(0x28);
+                var par = new[] { 1e6 * CalGain(0x134), 1e5 * CalGain(0x130), 1e3 * CalGain(0x128) }[li] / gm;
+                var leg = 1 / (1 / par - gm / (1e7 * CalGain(0x138)));
+                double nvx, nvr;
+                Fe.OhmNode(0, NaInOhm, out nvx, out nvr);
+                var far = NaZeroMv * 1e-3 * (li + 1) - (Fe.RelayPa == 1 ? nvx / NaInOhm : 0) * leg;
+                code = Math.Max(-1.7, Math.Min(1.7, far)) / gm / (1.25 / 0.9) * fs;
+                if(NoiseScale > 0) code += Gauss() * 25.0 * Math.Sqrt(32768.0 / Osr1) * NoiseScale;
+                return (int)Math.Round(Math.Max(-(fs - 1), Math.Min(fs - 1, code)));
+            }
             if(role == Role.AcV && fp == 0 && fn_ == 7)
             {
                 // opendm40 DC? hint (AC V): AD1 on SENSE - PB5, SENSE = the V jack through the AC V
@@ -2767,6 +2784,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         // ------------------------------------------------------------ roles
         public enum Role { None, DcV, DcMv, AcV, AcMv, DcA, AcA, Ohm, Cont, Diode, CapOsc, CapRamp, CapDischarge, Freq, Temp, Power }
+
+        public double NaZeroMv = 0.2, NaInOhm = 1360;
 
         private void DeriveRole(double now)
         {

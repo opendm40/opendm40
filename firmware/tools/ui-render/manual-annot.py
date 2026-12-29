@@ -314,7 +314,7 @@ def jacks():
     R = x0 + w + 24
     jr = pd.JACK_R
     # The jacks' names are printed on the case: only what each is for.
-    for key, text in [('v', 'V, Ω, continuity, diode,\ncapacitance, Hz, °C'), ('com', 'common to all'), ('a', 'A, mA, µA; the power\nmeter\'s current')]:
+    for key, text in [('v', 'V, Ω, continuity, diode,\ncapacitance, Hz, °C; nA'), ('com', 'common to all'), ('a', 'A, mA, µA; the power\nmeter\'s current')]:
         jx, jy = pd.JACKS[key]
         at = G(jx + jr, jy)
         d.line((at[0], at[1], R - 6, at[1]), fill=BLUE, width=2)
@@ -943,6 +943,88 @@ def power_wiring_dev():
     save(im, 'power-wiring-dev')
 
 
+def resistor(d, x0, x1, y, label, f, fill=DARK):
+    """A resistor (box) between x0 and x1 on a horizontal wire."""
+    d.rectangle((x0, y - 11, x1, y + 11), fill=WHITE, outline=fill, width=3)
+    text_c(d, (x0 + x1) / 2, y - 14 - (label.count('\n') + 1) * (f.size + 4), label, f)
+
+
+def na_wiring():
+    """The nA range: the circuit under test between V/ohm and COM."""
+    s = 5.0
+    dev, g, pd = device(s, screen='dmm-na')
+    w, h = dev.size
+    im, d = canvas(w + 440, h + 40)
+    x0, y0 = 20, 20
+    im.paste(dev, (x0, y0))
+    G = offs(g, x0, y0)
+    v, com = G(*pd.JACKS['v']), G(*pd.JACKS['com'])
+    f, fb = font(13), font(15, bold=True)
+    X = x0 + w
+    top, bot = v[1], com[1] + 90
+    # Source (left column), then the part under test on the V/ohm wire.
+    sx = X + 290
+    lead(d, [v, (X + 60, top)], (190, 30, 30))
+    d.rounded_rectangle((X + 60, top - 32, X + 200, top + 32), radius=8, fill=(240, 246, 252), outline=BLUE, width=2)
+    text_c(d, X + 130, top - 18, 'PART UNDER\nTEST', fb)
+    d.line((X + 200, top, sx + 55, top, sx + 55, top + 60), fill=DARK, width=3)
+    d.rounded_rectangle((sx, top + 60, sx + 110, bot - 30), radius=8, fill=(240, 246, 252), outline=BLUE, width=2)
+    text_c(d, sx + 55, top + 64, '+', font(18, bold=True))
+    text_c(d, sx + 55, (top + bot) / 2 + 4, 'SOURCE', fb)
+    text_c(d, sx + 55, bot - 56, '−', font(18, bold=True))
+    d.line((sx + 55, bot - 30, sx + 55, bot, X + 60, bot), fill=DARK, width=3)
+    lead(d, [com, (X + 60, com[1]), (X + 60, bot)], (30, 30, 30))
+    arrow(d, (X + 268, top - 22), (X + 218, top - 22), w=3, head=10)
+    d.text((X + 224, top - 46), 'I > 0', font=f, fill=BLUE)
+    save(im, 'na-wiring')
+
+
+def na_circuit():
+    """The transimpedance amplifier of the nA range, simplified."""
+    im, d = canvas(820, 390)
+    f, fb, fs = font(15), font(16, bold=True), font(13)
+    y = 180
+    # Jack, input protection, the 0 V node.
+    d.ellipse((38, y - 18, 74, y + 18), outline=RED, width=5)
+    d.ellipse((50, y - 6, 62, y + 6), fill=DARK)
+    text_c(d, 56, y - 48, 'V/Ω', fb)
+    d.line((74, y, 440, y), fill=DARK, width=3)
+    resistor(d, 130, 240, y, 'input protection\n1.4 kΩ', fs)
+    nx = 330
+    d.ellipse((nx - 6, y - 6, nx + 6, y + 6), fill=BLUE)
+    text_c(d, nx + 40, y + 14, 'held at 0 V', fb, fill=BLUE)
+    # Op amp: minus on the node, plus on COM.
+    ox, oy = 440, y + 30
+    d.polygon([(ox, oy - 62), (ox, oy + 62), (ox + 120, oy)], fill=(240, 246, 252), outline=DARK)
+    d.line([(ox, oy - 62), (ox, oy + 62), (ox + 120, oy), (ox, oy - 62)], fill=DARK, width=3, joint='curve')
+    text_c(d, ox + 14, y - 11, '−', font(20, bold=True))
+    text_c(d, ox + 14, oy + 18, '+', font(20, bold=True))
+    text_c(d, ox + 52, oy - 9, 'OP3', fb)
+    d.line((ox, oy + 30, 390, oy + 30, 390, 310), fill=DARK, width=3)
+    # Feedback resistor.
+    fy, out = 70, ox + 190
+    d.line((nx, y, nx, fy, out, fy, out, oy, ox + 120, oy), fill=DARK, width=3)
+    resistor(d, 410, 550, fy, 'R: 1.11 MΩ, 100 kΩ or 1 kΩ', fs)
+    d.ellipse((out - 6, oy - 6, out + 6, oy + 6), fill=DARK)
+    # ADC.
+    d.line((out, oy, 690, oy), fill=DARK, width=3)
+    d.rounded_rectangle((690, oy - 32, 790, oy + 32), radius=8, fill=(240, 246, 252), outline=BLUE, width=2)
+    text_c(d, 740, oy - 10, 'ADC', fb)
+    text_c(d, 740, oy + 44, 'V = −I × R', fb)
+    # COM line.
+    d.ellipse((38, 292, 74, 328), outline=DARK, width=5)
+    d.ellipse((50, 304, 62, 316), fill=DARK)
+    text_c(d, 56, 336, 'COM', fb)
+    d.line((74, 310, 390, 310), fill=DARK, width=3)
+    # The current: in, up, through R.
+    for a, b in (((86, y - 22), (122, y - 22)), ((nx - 22, y - 28), (nx - 22, y - 78)), ((570, fy + 24), (616, fy + 24))):
+        arrow(d, a, b, w=3, head=11, fill=RED)
+    d.text((98, y - 46), 'I', font=fb, fill=RED)
+    d.text((nx - 38, y - 62), 'I', font=fb, fill=RED)
+    d.text((588, fy + 32), 'I', font=fb, fill=RED)
+    save(im, 'na-circuit')
+
+
 def top_view(name, key, label):
     s = 7.0
     dev, g, pd = device(s, top=True, front=False)
@@ -1081,6 +1163,9 @@ def main():
     power_screen()
     usb_steps()
     shunt_chain()
+    tap_pair('na-select', 'range-a', (12, 160), 'MF on the A function', 'dmm-na', 'The nA range', scale=0.75)
+    na_wiring()
+    na_circuit()
     if STOCK:
         stock_pairs()
 

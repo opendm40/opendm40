@@ -26,7 +26,7 @@ pub struct Spec {
 
 /// The manual's rows: (x in 0.01 %, N, decade: 0 fixed range, 1 = 10000
 /// counts, 2 = 1000 counts (capacitance)).
-const ROWS: [(u16, u8, u8); 13] = [
+const ROWS: [(u16, u8, u8); 15] = [
     (30, 15, 1),  // 0 AC V 600 mV .. 750 V
     (3, 5, 1),    // 1 DC V 600 mV .. 1000 V
     (75, 15, 1),  // 2 AC A 6 A / 10 A
@@ -40,6 +40,9 @@ const ROWS: [(u16, u8, u8); 13] = [
     (250, 30, 2), // 10 capacitance 6 nF .. 60 uF (600 uF .. 60 mF: row 11)
     (350, 30, 2), // 11 capacitance 600 uF .. 60 mF
     (1, 5, 1),    // 12 frequency
+    // opendm40's own (docs/dmm-accuracy.md section 1): the nA range
+    (50, 10, 0),  // 13 up to 6 uA
+    (100, 10, 0), // 14 above 6 uA (the 1 kohm leg)
 ];
 /// Per HY3131 mode 0..14 (dmm.rs: AC V, DC V, AC mV, DC mV, AC A / mA /
 /// uA, DC A / mA / uA, ohm, continuity, diode, capacitance, Hz): the row;
@@ -65,7 +68,8 @@ pub fn spec(mode: u8, range: i8, acdc: bool, tc: bool, f: bool) -> Option<Spec> 
     if mode == 10 && range > 6 {
         return None;
     }
-    let m = *MODE_ROW.get(mode as usize)?;
+    // nA (dmm::NA = uA r6; ui::acc_ulps passes 7 on its 1 kohm leg).
+    let m = if mode == 9 && range > 5 { range as u8 + 7 } else { *MODE_ROW.get(mode as usize)? };
     if m & 0x40 != 0 && range < 1 {
         return None;
     }

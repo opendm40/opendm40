@@ -658,6 +658,10 @@ fn strip_cases() -> Vec<(&'static str, Reading, Option<&'static str>)> {
         ("dca_bd", rd(7, val(-9.9999, 4, "A"), Some(val(-100.0, 1, "mV")), None, false), None),
         ("dcua_bd", rd(9, val(-4444.4, 1, "\u{b5}A"), Some(val(-999.9, 1, "mV")), None, false), None),
         ("dcua_bd_v", rd(9, val(-4444.4, 1, "\u{b5}A"), Some(val(-9.999, 3, "V")), None, false), None),
+        // nA: aux2 (aux1's place has "V/ohm jack"), the widest of each leg.
+        ("dcna_bd", Reading { range: dmm::NA, auto: false, ..rd(9, val(-558.88, 2, "nA"), None, Some(val(-0.76, 2, "mV")), false) }, None),
+        ("dcna_bd_ua", Reading { range: dmm::NA, auto: false, ..rd(9, val(-618.88, 2, "\u{b5}A"), None, Some(val(-840.0, 0, "mV")), false) }, None),
+        ("dcna_bd_ol", Reading { range: dmm::NA, auto: false, ..rd(9, ol(2, "\u{b5}A"), None, Some(ol(0, "mV")), false) }, None),
         ("dcma_bd_ol", rd(8, ol(3, "mA"), Some(ol(2, "mV")), None, false), None),
         ("dcma_bd_loop", rd(8, val(-24.0, 3, "mA"), Some(val(-12.00, 2, "mV")), Some(val(125.0, 1, "%")), false), None),
         ("aca_bd", rd(4, val(9.9999, 4, "A"), Some(val(99.999, 3, "kHz")), Some(val(999.9, 1, "mV")), false), None),
@@ -2786,9 +2790,9 @@ fn main() {
     }
     for b in [Button::Volt, Button::Amp, Button::Ohm] {
         for note in [None, Some((dmm::MV_AUTO_WARN, true)), Some((crate::tr!("AUTO+ recommended: never steps to mV"), false))] {
-            // The app draws a note on the Voltage page only; the Resistor
-            // page's note row holds its 600 Mohm item.
-            if b == Button::Ohm && note.is_some() {
+            // The app draws a note on the Voltage page only; the Resistor and
+            // Current pages' note row holds their 600 Mohm / nA item.
+            if b != Button::Volt && note.is_some() {
                 continue;
             }
             for sub in 0..4u8 {
@@ -2799,10 +2803,8 @@ fn main() {
                 if b != Button::Ohm {
                     ui::wave_button();
                 }
-                // The inrush page's entry (Current Settings, same builds;
-                // the note row's right column, so not with a note: the app
-                // draws a note on the Voltage page only).
-                if b == Button::Amp && note.is_none() {
+                // The inrush page's entry (Current Settings, same builds).
+                if b == Button::Amp {
                     ui::inrush_button();
                 }
                 ck.check_opts(&format!("range/{}/{}/{sub}", n, note.map_or("-", |x| x.0)), &page_regions, false);
@@ -3641,7 +3643,7 @@ fn main() {
         ui::status_right(&status(0));
         save(&out, "d03-dmm-420ma");
         // Burden voltage (doc 3.15): DC aux1, with the loop percentage, AC aux2.
-        for (case, file) in [("dcua_bd", "d21-dmm-burden-dc"), ("dcma_bd_loop", "d22-dmm-burden-loop"), ("aca_bd", "d23-dmm-burden-ac"), ("acua_bd_v", "d24-dmm-burden-ac-v")] {
+        for (case, file) in [("dcua_bd", "d21-dmm-burden-dc"), ("dcma_bd_loop", "d22-dmm-burden-loop"), ("aca_bd", "d23-dmm-burden-ac"), ("acua_bd_v", "d24-dmm-burden-ac-v"), ("dcna_bd_ua", "d25-dmm-burden-na"), ("dcna_bd", "d26-dmm-burden-na-low")] {
             host::reset(0);
             let (r, _) = find(case);
             dv.label = None;

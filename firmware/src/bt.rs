@@ -673,19 +673,21 @@ fn prefix(mode: u8, unit: &str) -> u8 {
 /// Format byte + 16-bit value (bt_meas_v2_6.h section 3). OL -> 0xFFFF.
 fn encode(mode: u8, v: Option<&Val>, dec_override: Option<u8>) -> (u8, u16) {
     let Some(v) = v else { return (0, 0xFFFF) };
-    let dec = dec_override.unwrap_or(v.dec).min(4);
+    // nA (dmm::NA) in uA: the stock app knows uA .. A (`prefix`: nA as uA).
+    let (x, d) = if v.unit == "nA" { (v.v * 1e-3, 4) } else { (v.v, v.dec) };
+    let dec = dec_override.unwrap_or(d).min(4);
     let mut fmt = prefix(mode, v.unit) << 4 | dec << 1;
     if v.ol {
         return (fmt, 0xFFFF);
     }
-    if v.v < 0.0 {
+    if x < 0.0 {
         fmt |= 1;
     }
     let mut k = 1.0f32;
     for _ in 0..dec {
         k *= 10.0;
     }
-    let mut n = ((if v.v < 0.0 { -v.v } else { v.v }) * k + 0.5) as u32;
+    let mut n = ((if x < 0.0 { -x } else { x }) * k + 0.5) as u32;
     if mode == 11 && n > 0xFFF0 {
         n -= 0xFFF0;
         fmt |= 0x80;

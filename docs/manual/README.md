@@ -31,8 +31,8 @@ limitations](#known-limitations).
    the main menu, the status bar, touch lock, battery and sleep.
 2. [What's new compared with the stock firmware](#whats-new-compared-with-the-stock-firmware)
 3. [Multimeter](#multimeter): every function, ranges, rate and resolution,
-   HOLD, AutoHold, REL, MIN/MAX/AVG, limits, the bargraph and the trend
-   chart, burden voltage.
+   the [nA range](#na-range-current-through-the-vω-jack), HOLD, AutoHold,
+   REL, MIN/MAX/AVG, limits, the bargraph and the trend chart, burden voltage.
 4. [Safety and alerts](#safety-and-alerts): wrong-connection alerts, the
    danger alarm, the fuse check.
 5. [Oscilloscope](#oscilloscope): timebase, V/div, triggers, cursors,
@@ -336,6 +336,8 @@ scope.
 
 #### New instruments
 
+- The [nA range](#na-range-current-through-the-vω-jack): direct current
+  through the **V/Ω** jack, with digits down to 0.01 nA.
 - The [power meter](#power-meter): P, S, Q, PF, frequency, Wh, VAh; DC, AC
   or AC+DC; the DC and AC parts.
 - [Inrush current](#inrush-current): the RMS of the first 100 ms and the
@@ -570,8 +572,8 @@ above it. Both parts are always shown above the reading.
 
 #### Current: A, mA, µA
 
-All current ranges use the **A** jack and **COM**. The meter switches the
-shunt inside.
+All current ranges except the [nA range](#na-range-current-through-the-vω-jack)
+use the **A** jack and **COM**. The meter switches the shunt inside.
 
 - Ranges: 600 µA, 6 mA, 60 mA, 600 mA, 6 A, 10 A.
 - DC A: the signed current. In the mA ranges the value above it shows the
@@ -588,6 +590,68 @@ or mA range, an overload moves the meter to the 10 A shunt and shows
 ![DC mA in a 4-20 mA loop: 12 mA is 50 %](img/dmm-ma.png)
 
 *DC mA in a 4-20 mA loop: 12 mA is 50 %.*
+
+#### nA range: current through the V/Ω jack
+
+For very small direct currents: the leakage of capacitors, diodes and
+insulation, photodiodes, sensors. It reads up to 600 µA and shows digits down
+to 0.01 nA; the smallest digit of the **A** jack is 10 nA.
+
+![The nA range: 12.34 nA through the V/Ω jack](img/dmm-na.png)
+
+*The nA range: 12.34 nA through the V/Ω jack.*
+
+**How to choose it:** the **A** button, **MF**, then **nA V/Ω**. AUTO never
+chooses it. The **AUTO** key, another range or another function leaves it.
+
+![MF on the A function, then nA V/Ω](img/na-select.png)
+
+*MF on the A function, then nA V/Ω.*
+
+**How to connect it:** the source and the part under test in series between
+**V/Ω** and **COM**. The **A** jack stays free.
+
+![The wiring: source, part under test, V/Ω, COM](img/na-wiring.png)
+
+*The wiring: source, part under test, V/Ω, COM.*
+
+**What to know:**
+
+- The first reading comes after about 6 s. The meter first takes its zero with
+  the input disconnected by a relay, so the circuit can stay connected. Choose
+  **nA V/Ω** again for a new zero.
+- Current into **V/Ω** reads positive.
+- Above about 0.56 µA the unit becomes µA and REL turns off. Above about
+  620 µA the meter shows **0L**.
+- The input is protected by the same PTC thermistor as in the Ω ranges. The
+  input resistance is only 1.4 kΩ, so a source of about 1 V or more connected
+  without a resistor just reads **0L**.
+
+**Accuracy** (d = the last digit shown):
+
+| Current | Digit | Accuracy |
+|---|---|---|
+| up to 0.56 µA | 0.01 nA | ±(0.5 % + 10 d) |
+| up to 6 µA | 0.001 µA | ±(0.5 % + 10 d) |
+| up to 600 µA | 0.01 µA | ±(1 % + 10 d) |
+
+- These are opendm40's own figures, not the manufacturer's: from the factory
+  calibration of the resistors and [123 readings on one
+  meter](../../firmware/docs/data/README.md#na-range-against-a-ut61e-2026-12-29).
+- The input has about 0.2 mV of its own. In a circuit of less than about 1 MΩ
+  it adds a current that the accuracy does not include: 2 nA at 100 kΩ, 20 nA
+  at 10 kΩ. To remove it, switch the source off, leave the circuit connected
+  and press REL; this works while the unit stays nA.
+
+**How it works:** an amplifier holds the input at 0 V and passes the whole
+current through a known resistor R; the meter reads the voltage across R (a
+transimpedance amplifier). The circuit under test does not see R, only the
+1.4 kΩ of the input protection. The meter switches R by itself. More: [current
+through the V/Ω jack](../../firmware/docs/vohm-current-2026-12-28.md).
+
+![The amplifier of the nA range, simplified](img/na-circuit.png)
+
+*The amplifier of the nA range, simplified.*
 
 #### Resistance
 
@@ -756,8 +820,8 @@ Limits](#limits-and-autohold)).
 - **Limits** opens the [Hold & Limits page](#limits-and-autohold), **Record**
   the [Record page](#the-record-page) (red while recording).
 - **OK** or **MF** goes back.
-- Current page only: [**Fuse check**](#fuse-check) and
-  [**Inrush**](#inrush-current).
+- Current page only: [**nA V/Ω**](#na-range-current-through-the-vω-jack),
+  [**Fuse check**](#fuse-check) and [**Inrush**](#inrush-current).
 - Voltage and current pages: **Wave** opens the oscilloscope on the
   multimeter inputs ([Wave view](#wave-view-the-scope-on-the-multimeter-inputs)).
 
@@ -1009,11 +1073,13 @@ Multimeter > Burden voltage: ON (A, mA, uA)**. Default OFF.
 - DC: the burden voltage above the reading, on the left, labelled
   **Burden**.
 - AC: above the reading on the right, instead of the duty cycle.
+- nA range: above the reading on the right.
 - Not shown in AC+DC, AUTO coupling or the power meter.
 - It is computed from the shunt resistance alone (10 mΩ for A, 0.5 Ω for
-  mA, 47.5 Ω for µA); the fuse and the wiring add a little more.
+  mA, 47.5 Ω for µA); the fuse and the wiring add a little more. In the nA
+  range: from the 1.36 kΩ of the input.
 - At full scale: 100 mV (10 A), 60 mV (6 A), 300 mV (600 mA), 30 mV
-  (60 mA), 285 mV (6 mA), 28.5 mV (600 µA).
+  (60 mA), 285 mV (6 mA), 28.5 mV (600 µA), 0.82 V (nA range, 600 µA).
 
 ![123.45 µA; the burden voltage, 5.9 mV, above it](img/burden.png)
 
@@ -1245,7 +1311,7 @@ It cannot tell whether the 10 A shunt is intact: its 10 mΩ is lost in the
 - No A-JACK in continuity and diode, in DC V above the 6 V range (60 V,
   600 V, 1000 V), in AC+DC V above 6 V, in frequency below about 4 mA (6 mA
   from COM into A) or for an AC current, and in the higher capacitance
-  ranges. The power meter has no jack alerts.
+  ranges. The power meter and the nA range have no jack alerts.
 
 ![Two cases no alert can see](img/cannot-detect.png)
 

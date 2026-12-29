@@ -215,6 +215,8 @@ recorded.
 | [`ohmsinktest.py`](hy3131/ohmsinktest.py) | RES AUTO on an input the 6 Mohm and 600 kohm ranges disagree on | | 64810 |
 | [`ohmnegtest.py`](hy3131/ohmnegtest.py) | ohm readings below 0 (RES:NEG ON / OFF) on shorted leads; AUTO stays on 60 ohm | | 64751 |
 | [`ohm600mtest.py`](hy3131/ohm600mtest.py) | the experimental 600 Mohm range: manual only (explicit, MAX, AUTO, the AUTO key), READ? / MEAS? answer in time | | 64761 |
+| [`natest.py`](hy3131/natest.py) | the nA range (V/Ω jack): currents 0.1 nA .. 600 µA, both signs, OL, a new zero under current | ~70 s | 3392 |
+| [`natouchtest.py`](hy3131/natouchtest.py) | the nA range by touch, keys and the phone app's bytes: in and out through every function, coupling, Wave, Inrush, the fuse check; HOLD, REL, the loggers, Mode Remember; four parts that can run in parallel | ~5 min, per part ~2 min | 3393, BT 4393 |
 | [`contvistest.py`](hy3131/contvistest.py) | the beeper indicator (SHORT / BEEP band, green digits) against the input in CONT and DIOD at volume 0 / 50 %: on latency, 150 ms hold, a chattering contact, from the LCD write trace | | 40310 |
 | [`beeptest.py`](hy3131/beeptest.py) | continuity / diode beeper (R20 bit 2) off at key/alert volume 0 %, on at 50 %, also after a volume change in continuity | | 64761 |
 | [`couptest.py`](hy3131/couptest.py) | AUTO coupling (AC/DC) of V and A | | 3391 |

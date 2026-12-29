@@ -630,6 +630,9 @@ measurement adds to a low-voltage circuit.
   AC+DC and the AUTO coupling hold the AC / DC parts in the aux rows: no
   readout there, but `FETC:BURD?` answers the total RMS x R_path. The power
   meter has its own burden value (3.6).
+* **nA range** (V/Ω jack): `I x 1.36 kΩ`, the input's measured resistance
+  ([vohm-current](vohm-current-2026-12-28.md)); `POW:BURDen` does not change
+  it. In aux2: "V/Ω jack" has the place of aux1.
 * **Value**: DC signed (current into A = positive), AC the RMS; from the raw
   current (REL and smoothing do not change it; HOLD freezes it with the
   reading). The unit / decimals follow the range's burden at the OL limit

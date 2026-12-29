@@ -573,6 +573,11 @@ pub const MV_AUTO_WARN: &str = crate::tr!("AUTO starts on mV: AUTO+ is safer");
 /// ~2 counts of the 60000-count format: V / mV / A 60.4 codes per count,
 /// mA 30.2, uA 28.7, ohm 75.5, ohm r6 119.8 (see the +1 digit table).
 fn avg_cfg(rate: Rate, acdc: bool, mode: u8, range: i8) -> Option<(usize, i32, bool)> {
+    // nA, whatever the rate: one result is ~30 pA of noise (190 codes on
+    // 1.11 Mohm).
+    if is_na(mode, range) {
+        return Some((4, 1_000, false));
+    }
     if acdc || rate == Rate::Fast {
         return None;
     }
@@ -772,6 +777,87 @@ const OHM600_DEC_HYST: f32 = 0.03;
 /// Short-circuit current (A) of the r7 source: AGNDP9 through 10 Mohm, jacks
 /// shorted (docs/data/short.csv AGNDP9,R10M).
 pub const OHM600_ISC: f32 = 1.047e-7;
+
+// ---------------------------------------------------------------------------
+// nA: DC current through the V/ohm jack (docs/vohm-current-2026-12-28.md),
+// HY3131 mode 9 range 6 (= its range page item), manual only. OP3 holds RLU (the jack behind PTC,
+// relay and 100 ohm) at AGND and passes the current through a divider leg;
+// AD1 reads the leg's far end. Three legs with their own autorange. Entry
+// (and choosing the item again) takes the zero of every leg with the relay
+// open, then closes it.
+pub const NA: i8 = 6;
+/// The `set_range` / range page item of nA (after the A items 0..5).
+pub const NA_ITEM: u8 = NA as u8;
+/// Whether HY3131 `mode` / `range` is the nA range (V/ohm jack).
+pub fn is_na(mode: u8, range: i8) -> bool {
+    mode == 9 && range == NA
+}
+/// From the row write to the first reading: the three zeros (drop + keep
+/// results of 200 ms each), the relay and the first result.
+const NA_FIRST_MS: u64 = 6_000;
+const NA_ROW: [u8; hy::CFG_LEN] = {
+    let mut c = CFG_F3[1];
+    c[0x00] = 0x00; // R20: comparator off (on, AD1 gives no results with R31 0xC7)
+    c[0x02] = R22_MED;
+    c[0x0C] = NA_LEG[NA_TOP as usize][0];
+    c[0x0D] = NA_LEG[NA_TOP as usize][1];
+    c[0x0E] = 0x08; // R2E: PS8, the 10 Mohm input on AGND (else it bypasses the open relay)
+    c[0x0F] = 0x95; // R2F: SMODE4 (RLU - RLD), DS bus = OP3, PS bus = AGND
+    c[0x11] = 0xC7; // R31: SAGND 00, OP3+ = AGNDP0 = AGND
+    c[0x12] = 0x38; // R32: OP1+ = SENSE
+    c
+};
+/// R2C, R2D per leg: 1.11 Mohm PA7, 100 kohm PA6 (feedback through PA5),
+/// 1 kohm PA4.
+const NA_LEG: [[u8; 2]; 3] = [[0x20, 0x50], [0x20, 0x05], [0x25, 0x00]];
+const NA_TOP: u8 = 2;
+/// Leg drop (V) above which the next leg is taken, and below which the
+/// one before (1.11 M: none).
+const NA_UP_V: f32 = 0.6;
+const NA_DOWN_V: [f32; 3] = [0.0, 0.040, 0.005];
+/// AD1 results dropped after a leg switch / after the relay closed, and
+/// averaged for a zero.
+const NA_SKIP: u8 = 2;
+const NA_SKIP_RELAY: u8 = 4;
+const NA_ZERO_N: u8 = 4;
+
+// The nA range's state (`Dmm::poll_na`) is in the 600 Mohm's (`Dmm::o6`;
+// one of the two runs at a time): `ph` the leg, `hn` results to drop, `n` /
+// `a` a zero's count / sum, `buf[leg]` the zeros, `open_run` 1 while they
+// are taken (relay open).
+
+/// The leg to use for a drop of `v` volts on `leg`.
+fn na_step(leg: u8, v: f32) -> u8 {
+    let v = v.abs();
+    if v > NA_UP_V && leg < NA_TOP {
+        leg + 1
+    } else if leg > 0 && v < NA_DOWN_V[leg as usize] {
+        leg - 1
+    } else {
+        leg
+    }
+}
+
+/// Resistance (ohm) of `leg` from its ohm row's gain `g`, the 10 Mohm
+/// row's `g10` and the DC mV x1 gain `mv1` (the AD1 path of all three). The
+/// ohm rows of the legs have the 10 Mohm in parallel, nA has not.
+fn na_leg_ohm(leg: u8, g: f32, g10: f32, mv1: f32) -> f32 {
+    let p = NA_NOM[leg as usize].0 * g;
+    p / (mv1 - p * mv1 / (1.0e7 * g10))
+}
+/// Per leg: the ohm row's nominal (ohm) and its gain in the calibration
+/// record (r4, r3, r1); amps to the shown unit, decimals, the unit.
+const NA_NOM: [(f32, u32); 3] = [(1.0e6, 0x134), (1.0e5, 0x130), (1.0e3, 0x128)];
+/// The input's resistance (ohm, measured): the burden voltage is I x this.
+const NA_OHM: f32 = 1360.0;
+/// The burden voltage shown, mV and decimals: two significant digits (the
+/// PTC, most of NA_OHM, changes with temperature).
+fn na_burden(a: f32, leg: u8) -> (f32, u8) {
+    let v = a * (NA_OHM * 1e3);
+    let r = if v < 0.0 { -5.0 } else { 5.0 };
+    (if v.abs() < 100.0 { v } else { (((v + r) * 0.1) as i32 * 10) as f32 }, 2 - leg)
+}
+const NA_SHOW: [(f32, u8, &str); 3] = [(1e9, 2, "nA"), (1e6, 3, "\u{b5}A"), (1e6, 2, "\u{b5}A")];
 
 /// The 600 Mohm phase cycle and its RAM-only tuning (SCPI DBG:OHM6).
 #[derive(Clone, Copy)]
@@ -2804,8 +2890,10 @@ impl Dmm {
     /// Function code as seen from outside (= `func()`): the stock mode, or
     /// 16 / 17 in AC+DC. main.rs gates the data logger on this, so LOG:STATe ON
     /// is refused in AC+DC (its HY3131 mode alternates).
+    /// nA: 18, no source for the logger (its legs switch).
     pub fn mode(&self) -> u8 {
-        self.func()
+        // (18 = pw::FUNC, no source either.)
+        if is_na(self.mode, self.range) { 18 } else { self.func() }
     }
     /// The HY3131 mode currently configured (AC+DC: the current phase).
     pub fn hy_mode(&self) -> u8 {
@@ -2939,7 +3027,7 @@ impl Dmm {
     /// mV / A, ohm; not AC+DC): the UI can grey the row out otherwise.
     pub fn rate_applies(&self) -> bool {
         // 600 Mohm runs its own fixed 200 ms conversions.
-        !self.acdc && matches!(self.mode, 1 | 3 | 7..=10) && !is_ohm600(self.mode, self.range)
+        !self.acdc && matches!(self.mode, 1 | 3 | 7..=10) && !is_ohm600(self.mode, self.range) && !is_na(self.mode, self.range)
     }
 
     /// Measured mean interval between readings (ms, EMA over the last few;
@@ -3062,6 +3150,7 @@ impl Dmm {
         }
         let m = self.mode;
         let r = self.range.max(0) as usize;
+        let na = is_na(m, self.range);
         let cfg: &[u8; hy::CFG_LEN] = match m {
             0 => &CFG_F0[r.min(3)],
             1 => &CFG_F1[r.min(3)],
@@ -3070,6 +3159,10 @@ impl Dmm {
             4 => &CFG_F4[r.min(1)],
             5 | 6 => &CFG_F5_6[r.min(1)],
             7 => &CFG_F7[r.min(1)],
+            9 if na => {
+                self.na_start();
+                &NA_ROW
+            }
             8 | 9 => &CFG_F8_9[r.min(1)],
             // r0 (60 ohm) always with the higher-current default variant.
             10 => {
@@ -3094,10 +3187,12 @@ impl Dmm {
         self.t_rd = None;
         self.t_conv = None;
         self.ac_over_until = 0;
+        // (nA: open for its zeros, `poll_na` closes it.)
         let pa = if matches!(m, 0 | 1 | 4..=9) { 0 } else { 1 };
         let pre = self.precond_ms != 0
             && self.a_blind
             && matches!(m, 7..=9)
+            && !na
             && self.func() != self.sent_mode
             && self.sent.mask & sentinel::M_VJACK != 0
             && self.fuse_job.is_none();
@@ -3122,7 +3217,7 @@ impl Dmm {
         // A-jack protection (doc 4.8): a current function ends the latch
         // (its own shunt switching / OVERLOAD take over); while latched the
         // other functions keep the A jack on the 10 mohm shunt.
-        if matches!(m, 4..=9) && self.aprot.take().is_some() {
+        if matches!(m, 4..=9) && !na && self.aprot.take().is_some() {
             self.sent.set_aprot(clk.now_ms(), false);
         }
         relay_pe(match m {
@@ -3134,7 +3229,8 @@ impl Dmm {
         pc7(m == 14);
         // Misconnect sentinel: the stock row with the idle comparator / AD1
         // pointed at the A-jack shunt (or the V tap in DC A), sentinel.rs.
-        let mask = if self.fuse_job.is_some() || src_row.is_some() { 0 } else { self.sent.mask };
+        // nA: no jack check, its row needs the comparator off (NA_ROW).
+        let mask = if na || self.fuse_job.is_some() || src_row.is_some() { 0 } else { self.sent.mask };
         let (row, kind) = sentinel::sentinel_row(m, r as u8, self.acdc, mask, cfg);
         // The comparator rows' negative leg (sentinel NEGATIVE LEG): AD2 on
         // PB1 (not ohm 600 Mohm: its phases write R32 whole).
@@ -3163,11 +3259,11 @@ impl Dmm {
         // row enables AD1 last: ENAD1 0 -> 1 restarts it (emulator
         // autorangetest from 1000 V: 0.84 V without).
         let mut row = row;
-        let dc_rows = self.dc_rated() && src_row.is_none();
+        let dc_rows = self.dc_rated() && src_row.is_none() && !na; // (nA: its row's 200 ms)
         if dc_rows {
             row[2] = self.dc_r22();
         }
-        let restart = dc_rows && row[2] == self.r22 && row[3] & 0x80 != 0;
+        let restart = (dc_rows || na) && row[2] == self.r22 && row[3] & 0x80 != 0;
         self.jwin = 0;
         if sentinel::ad1_last(kind, &row) || ((self.probe || restart) && row[3] & 0x80 != 0) {
             let mut c = row;
@@ -3706,6 +3802,7 @@ impl Dmm {
             2 | 3 => (3 - r.min(1), "mV"),
             4 | 7 => (4 - r.min(1), "A"),
             5 | 8 => (3 - r.min(1), "mA"),
+            9 if r == NA as u8 => (2, "nA"),
             6 | 9 => (2 - r.min(1), "\u{b5}A"),
             10 if r == OHM600 as u8 => (1, "M\u{3a9}"),
             10 => match r {
@@ -4359,7 +4456,8 @@ impl Dmm {
         if self.pw.on {
             return; // the power meter's ranges: its own page / SCPI
         }
-        self.manual = manual;
+        // (nA is manual only: REL off or a BT reset must not leave its jack.)
+        self.manual = manual || is_na(self.mode, self.range);
     }
 
     /// Manual range from the MF popup: V items 600 mV, 6, 60, 600, 1000 V
@@ -4417,6 +4515,14 @@ impl Dmm {
                 if !self.same_row(m, (i % 2) as i8) {
                     self.set(clk, m, (i % 2) as i8, 650);
                 }
+            }
+            // nA (V/ohm jack), only by this choice; again: new zeros.
+            (Button::Amp, Some(NA_ITEM)) => {
+                self.acdc = false;
+                self.cpl_auto = false;
+                self.manual = true;
+                self.set(clk, 9, NA, 150);
+                self.note_sub();
             }
             (Button::Ohm, None) => {
                 self.manual = false;
@@ -4490,8 +4596,9 @@ impl Dmm {
             4..=9 => {
                 let sub = self.bt_sub();
                 let unit = (m - 4) % 3; // 0 A, 1 mA, 2 uA
+                // (BT has no nA range: 600 uA.)
                 let r = if self.manual {
-                    [4, 2, 0][unit as usize] + self.range as u8
+                    [4, 2, 0][unit as usize] + if is_na(m, self.range) { 0 } else { self.range as u8 }
                 } else if self.a_auto == 1 {
                     7
                 } else {
@@ -4528,7 +4635,8 @@ impl Dmm {
         }
         // The ohm ranges BT has no code for (60 ohm, 600 Mohm: reported as
         // 600 ohm / 60 Mohm, `mode_byte`): that byte echoed back keeps them.
-        if self.mode == 10 && self.manual && matches!(self.range, 0 | OHM600) && b == self.mode_byte() {
+        // nA the same (as 600 uA).
+        if self.manual && b == self.mode_byte() && (is_na(self.mode, self.range) || (self.mode == 10 && matches!(self.range, 0 | OHM600))) {
             return false;
         }
         self.ovl_clear(clk.now_ms());
@@ -4581,7 +4689,7 @@ impl Dmm {
                         self.a_auto = 1;
                     }
                     let mut unit = (self.mode - 4) % 3;
-                    let mut rr = self.range;
+                    let mut rr = self.range & 1; // (nA, r6: 600 uA)
                     if r == 7 && unit == 2 {
                         unit = 1;
                         rr = 0;
@@ -4879,12 +4987,11 @@ impl Dmm {
             self.pw_service(clk);
         }
         let r = if self.pw.on { self.poll_power(clk, now) } else { None };
-        let r = if self.pw.on { r } else { match self.mode {
+        let r = if self.pw.on { r } else if is_na(self.mode, self.range) || is_ohm600(self.mode, self.range) { self.poll_slow(clk) } else { match self.mode {
             10 | 12 if src::active() => self.poll_src(now),
             0 | 2 | 4..=6 => self.poll_ac(clk, now),
             1 | 3 => self.poll_dcv(clk),
             7..=9 => self.poll_dca(clk),
-            10 if is_ohm600(self.mode, self.range) => self.poll_ohm600(clk),
             10 => self.poll_ohm(clk, now),
             11 => self.poll_cont(),
             12 => self.poll_diode(now),
@@ -4927,7 +5034,7 @@ impl Dmm {
                 }
                 _ => {}
             }
-            if matches!(self.mode, 4..=9) && !self.pw.on {
+            if matches!(self.mode, 4..=9) && !self.pw.on && !is_na(self.mode, self.range) {
                 // FUSE? hint: an A function at zero (doc 4.3).
                 let fs = sentinel::current_fs(sentinel::shunt_of(self.mode).unwrap_or(0), self.range.max(0) as u8);
                 let k = if self.mode <= 6 || self.acdc { sentinel::AC_FLOOR_FRAC } else { sentinel::FUSE_FRAC };
@@ -5407,6 +5514,110 @@ impl Dmm {
         Some(rd)
     }
 
+    /// The two ranges with their own AD1 cycle: 600 Mohm and nA.
+    #[inline(never)] // out of `poll`
+    fn poll_slow(&mut self, clk: &mut Clock) -> Option<Reading> {
+        if self.mode == 10 { self.poll_ohm600(clk) } else { self.poll_na(clk) }
+    }
+
+    /// nA: switch to `leg` (AD1 restarted, `skip` results dropped).
+    #[inline(never)]
+    // (memprobe has its own code in region A2, and room in B.)
+    #[cfg_attr(all(target_os = "none", not(feature = "memprobe")), link_section = ".text.a2.na")]
+    fn na_leg(&mut self, leg: u8, skip: u8) {
+        let [c, d] = NA_LEG[leg as usize];
+        hy::write(0x23, &[NA_ROW[3] & !0x80]);
+        hy::write(0x2C, &[c, d]);
+        hy::write(0x23, &[NA_ROW[3]]);
+        self.chk[0x0C - CHK_AT] = c;
+        self.chk[0x0D - CHK_AT] = d;
+        self.o6.ph = leg;
+        self.o6.hn = skip;
+        self.avg.reset();
+    }
+
+    /// nA, the row write: the zeros first (relay open), the row's leg.
+    #[inline(never)]
+    #[cfg_attr(all(target_os = "none", not(feature = "memprobe")), link_section = ".text.a2.na")]
+    fn na_start(&mut self) {
+        self.o6.restart();
+        self.o6.a = 0;
+        self.o6.ph = NA_TOP;
+        self.o6.hn = NA_SKIP;
+        self.o6.open_run = 1;
+        self.rd_pending = true; // chosen again: no reading of before the zeros
+    }
+
+    /// nA, one AD1 result with the relay open: the zero of each leg from
+    /// the row's down, then the relay closes on the least sensitive one.
+    #[inline(never)]
+    #[cfg_attr(all(target_os = "none", not(feature = "memprobe")), link_section = ".text.a2.na")]
+    fn na_zero(&mut self, clk: &mut Clock, code: i32) {
+        let leg = self.o6.ph;
+        self.o6.a += code;
+        self.o6.n += 1;
+        if self.o6.n < NA_ZERO_N {
+            return;
+        }
+        self.o6.buf[leg as usize] = self.o6.a / NA_ZERO_N as i32;
+        self.o6.n = 0;
+        self.o6.a = 0;
+        if leg > 0 {
+            self.na_leg(leg - 1, NA_SKIP);
+        } else {
+            self.o6.open_run = 0;
+            self.na_leg(NA_TOP, NA_SKIP_RELAY);
+            relay_pa(clk, 1);
+            self.pa_now = Some(1);
+            // The A ranges after it come from the ohm network, as from
+            // another function (`precondition`).
+            self.a_blind = true;
+            self.sent_mode = 255;
+        }
+    }
+
+    /// nA (`NA`): the zeros of the three legs with the relay open, then one
+    /// reading per AD1 result, (zero - far end) / leg.
+    #[inline(never)] // out of `poll`
+    fn poll_na(&mut self, clk: &mut Clock) -> Option<Reading> {
+        if !self.manual {
+            // Not in the autorange (whatever released the manual range).
+            self.set(clk, 9, 0, RANGE_MS);
+            return None;
+        }
+        let code = self.ad1()?;
+        if self.o6.hn > 0 {
+            self.o6.hn -= 1;
+            return None;
+        }
+        let leg = self.o6.ph;
+        if self.o6.open_run != 0 {
+            self.na_zero(clk, code);
+            return None;
+        }
+        let mv1 = cal(0x28, 1.0);
+        let k = 1.25 / 0.9 / AD1_DIV * mv1;
+        let d = self.o6.buf[leg as usize] - code;
+        let next = na_step(leg, d as f32 * k);
+        if next != leg {
+            self.na_leg(next, NA_SKIP);
+            return None;
+        }
+        let (c, _) = self.avg_code(d, true);
+        let a = c * k / na_leg_ohm(leg, cal(NA_NOM[leg as usize].1, 1.0), cal(0x138, 1.0), mv1);
+        let (u, dec, unit) = NA_SHOW[leg as usize];
+        let x = a * u;
+        let ol = leg == NA_TOP && x.abs() > 600.0 * self.over();
+        let main = if ol { Val::ol(dec, unit) } else { Val::new(x, dec, unit) };
+        let mut rd = self.reading(main, a);
+        if self.burden_show {
+            // aux2 as in AC A: the "V/ohm jack" label has aux1's place.
+            let (v, dec) = na_burden(a, leg);
+            rd.aux2 = Some(Val { v, dec, unit: "mV", ..main });
+        }
+        Some(rd)
+    }
+
     /// AC+DC reading (either phase): hypot(AC filtered, DC part), parts in
     /// aux1 / aux2, reported with the DC mode. AUTO coupling: main = the
     /// part it shows (`auto_shows_ac`), reported with that part's mode.
@@ -5828,7 +6039,8 @@ impl Dmm {
     }
 
     /// FETC:BURD?: the burden voltage (V) of a reading of a current function
-    /// (DC signed, AC / AC+DC the RMS) with the R_path of its shunt; None
+    /// (DC signed, AC / AC+DC the RMS) with the R_path of its shunt (nA: the
+    /// input's resistance); None
     /// outside the A functions, in the power meter or over range. AUTO
     /// coupling: the total RMS (AC+DC) as in AC+DC, not the part shown
     /// (that is what drops across the shunt; a mixed signal's shown part
@@ -5846,7 +6058,7 @@ impl Dmm {
         } else {
             r.si
         };
-        Some(i * self.pw.r_path[u as usize])
+        Some(i * if is_na(r.mode, r.range) { NA_OHM } else { self.pw.r_path[u as usize] })
     }
 
     fn poll_ohm(&mut self, clk: &mut Clock, now: u64) -> Option<Reading> {
@@ -7793,6 +8005,8 @@ impl Dmm {
             self.deadline + self.pw_cycle().2 as u64
         } else if is_ohm600(self.mode, self.range) {
             self.deadline + OHM600_FIRST_MS
+        } else if is_na(self.mode, self.range) {
+            self.deadline + NA_FIRST_MS
         } else {
             self.deadline
         }
@@ -8160,6 +8374,55 @@ fn sort_f32(v: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// nA: the leg autorange settles for every current up to the range, both
+    /// signs, and a leg is not left for the one it came from.
+    #[test]
+    fn na_autorange() {
+        let ohm = [1.11e6f32, 1.0e5, 1.0e3];
+        for start in 0..3u8 {
+            for i in 0..=620 {
+                for a in [i as f32 * 1e-6, i as f32 * -1e-8, i as f32 * 1e-9] {
+                    let mut leg = start;
+                    for _ in 0..3 {
+                        leg = na_step(leg, a * ohm[leg as usize]);
+                    }
+                    assert_eq!(na_step(leg, a * ohm[leg as usize]), leg, "{a} from {start}");
+                    assert!((a * ohm[leg as usize]).abs() <= NA_UP_V || leg == NA_TOP);
+                }
+            }
+        }
+        // The finest leg that holds it, from a row write (the 1 kohm leg).
+        let run = |a: f32| (0..3).fold(NA_TOP, |l, _| na_step(l, a * ohm[l as usize]));
+        assert_eq!((run(1e-9), run(2e-7), run(-3e-6), run(1e-4)), (0, 0, 1, 2));
+    }
+
+    /// nA: the leg from the calibration, the parallel 10 Mohm taken out.
+    #[test]
+    fn na_leg_from_gains() {
+        // Gains as the calibration finds them: the resistor x the AD1 gain;
+        // a 10 Mohm of 9.95 M.
+        let (mv1, r10) = (1.013f32, 9.95e6f32);
+        let par = move |r: f32| r * r10 / (r + r10);
+        for (leg, r) in [(0u8, 1.11e6f32), (1, 1.0e5), (2, 1.0e3)] {
+            let got = na_leg_ohm(leg, par(r) / NA_NOM[leg as usize].0 * mv1, r10 / 1e7 * mv1, mv1);
+            assert!((got / r - 1.0).abs() < 1e-5, "leg {leg}: {got}");
+        }
+    }
+
+    /// The nA range's code, item and row.
+    #[test]
+    fn na_item() {
+        assert!(is_na(9, NA) && !is_na(9, 1) && !is_na(8, NA));
+        // The burden voltage: two significant digits.
+        assert_eq!(na_burden(600e-6, 2), (820.0, 0));
+        assert_eq!(na_burden(-600e-6, 2), (-820.0, 0));
+        assert_eq!(na_burden(100e-6, 2), (140.0, 0));
+        let (v, dec) = na_burden(3e-6, 1);
+        assert!((v - 4.08).abs() < 1e-3 && dec == 1);
+        assert_eq!(na_burden(5e-8, 0).1, 2);
+        assert_eq!((NA_ROW[0], NA_ROW[0x0E], NA_ROW[0x0F], NA_ROW[0x11]), (0, 0x08, 0x95, 0xC7));
+    }
 
     /// The buttons' last sub-modes: each button keeps its own, the default
     /// (0, an older record) is the stock's entries.

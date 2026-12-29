@@ -70,6 +70,9 @@ All documentation of opendm40, by reader. Start at the
   the HY3131 configuration per measuring mode in the stock firmware and six other sources.
 - [hy3131-frontend-2026-10-26.md](../firmware/docs/hy3131-frontend-2026-10-26.md):
   the FTP-FTN pre-filter capacitor, the AC V coupling and compensation switches, measured.
+- [vohm-current-2026-12-28.md](../firmware/docs/vohm-current-2026-12-28.md):
+  current through the V/Ω jack from 0.1 nA, OP3 as a transimpedance amplifier:
+  registers, accuracy, zero, limits; the nA range built from it.
 - [ohm-600m.md](../firmware/docs/ohm-600m.md): the experimental 600 MΩ range:
   method, the V/Ω node's leak, device checks.
 - [dac-adc-paths.md](../firmware/docs/dac-adc-paths.md): DAC to ADC paths for

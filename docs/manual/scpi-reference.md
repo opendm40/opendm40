@@ -393,6 +393,12 @@ Functions:
   AUTO); `OFF` and `ONCE` keep the present range. Setting a range turns REL
   off.
 - `:RANGe?` also reports the range while autoranging.
+- `CURRent:RANGe` and `CONFigure:CURRent:DC` with 600 nA or less select the
+  [nA range](README.md#na-range-current-through-the-vω-jack) (V/Ω jack, DC
+  only); `RANGe?` gives 6E-07. The same value sent again takes a new zero.
+  The first `READ?` takes about 6 s, longer than the usual 5 s host timeout
+  (Linux `usbtmc`, PyVISA code above): set 10 s. `MIN` and AUTO stay at the
+  A jack; `:RESolution` sets nothing in this range.
 - `RESistance:RANGe` above 60 MΩ selects the experimental 600 MΩ
   (`+6.000000E+08`); `MAX` is 60 MΩ. `:RANGe:AUTO ON` leaves it. It reads
   once per ~2 s, so `READ?` may answer with a reading up to 2 s old;
@@ -444,8 +450,9 @@ Functions:
 
 - `FETCh:BURDen?` uses the shunt in use (or the resistance set with
   `POWer:BURDen`); DC readings are signed, AC and AC+DC are RMS. Outside the
-  current functions it answers `+9.9E37` with `Data stale`.
-- `DISPlay:BURDen` shows the burden voltage on the DMM page (DC A and AC A).
+  current functions it answers `+9.9E37` with `Data stale`. In the nA range
+  it always uses the 1.36 kΩ of the V/Ω input.
+- `DISPlay:BURDen` shows the burden voltage on the DMM page (DC A, AC A, nA).
   Stored.
 
 ## CALCulate: hold, statistics, limits, smoothing

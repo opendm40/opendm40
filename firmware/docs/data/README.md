@@ -16,6 +16,9 @@ calibrator's specification is known, its tolerance. A delta is meter minus calib
 | Frequency | 10 Hz .. 10 kHz | +50 ppm from 1 kHz up; ~+43 ppm also against the MR9270, so the meter's time base (inferred) |
 | Resistance | 0.01 Ω .. 4 kΩ | −0.02 .. −0.03 Ω offset up to 200 Ω; −0.006 % .. −0.012 % from 1 kΩ |
 
+The [nA range](#na-range-against-a-ut61e-2026-12-29) (current through the V/Ω jack) was compared with a handheld meter,
+not a calibrator: ±(0.5 % + 10 d) up to 6 µA, ±(1 % + 10 d) up to 600 µA.
+
 ## Contents
 
 - [DC V, 1-2-5 steps](#dc-v-against-a-source-1-2-5-steps-2026-10-25)
@@ -23,6 +26,7 @@ calibrator's specification is known, its tolerance. A delta is meter minus calib
 - [DC A](#dc-a-against-the-mmb30-calibrator-1-2-5-steps-2026-10-25)
 - [Frequency](#frequency-against-the-mmb30-calibrator-1-2-5-steps-2026-10-25)
 - [Resistance](#resistance-against-the-mmb30-calibrator-res-steps-2026-10-25csv)
+- [nA range](#na-range-against-a-ut61e-2026-12-29)
 
 ## DC V against a source, 1-2-5 steps (2026-10-25)
 
@@ -275,3 +279,25 @@ step read OL for 32 s on the 600 Ω range; that is analysed in [PR #7](https://g
 
 Up to 200 Ω the meter reads 0.02 .. 0.03 Ω low, a constant offset (zero or lead resistance difference, which one is
 unknown). From 1 kΩ up the deltas are −0.006 % .. −0.012 %.
+
+## nA range against a UT61E+ (2026-12-29)
+
+One DM40A with opendm40 0.5.0-dev, range nA V/Ω. A bench supply drives the V/Ω jack through a series resistor, a UT61E+
+reads the supply's voltage. Raw data: [na-range-2026-12-29.csv](na-range-2026-12-29.csv), 125 points in both directions,
+2 of them 0L.
+
+![Error of the nA range against the calculated current; blue: the tolerance](na-range-2026-12-29.png)
+
+*Reading minus calculated current. Blue: ±(0.5 % + 10 d) up to 6 µA, ±(1 % + 10 d) above. Below 2 nA: the CSV.*
+
+- **Calculated current:** UT61E+ voltage / (series resistor + 1.36 kΩ of the input). Series: 9.063 MΩ (with the input),
+  99.51 kΩ, 9.985 kΩ. The DM40's own ohm ranges read the last two as 99.51 kΩ and 9.988 kΩ.
+- **Tolerance:** 122 of 123 readings are inside ±(0.5 % or 1 % + 10 d + 0.2 mV / series resistor).
+- **Two short readings**, each the first after a zero: −0.49 µA by 10 nA (run `99k-minus-b`, the one outside the
+  tolerance) and −0.29 µA by 3 nA (`99k-minus-a`). Repeated in `99k-minus-c`, both were within 1 nA. Cause *unknown*.
+- **Resolution of the reference:** the UT61E+ shows 0.1 mV below 2.2 V: 1 nA through 99.51 kΩ, 9 nA through 9.985 kΩ.
+- **Columns:** `run` (order within a run = time), `series_ohm`, `polarity`, `supply_set_v`, `ut61e_v`, `calculated_a`,
+  `dm40_a` (`OL` = overload), `delta_a`, `delta_pct` (of the magnitude, + = reads high), `leg` (the resistor in use, from
+  the switching thresholds), `note`.
+- **Left out:** points without a UT61E+ reading of their own, unless measured again.
+- **Method, limits:** [vohm-current-2026-12-28.md](../vohm-current-2026-12-28.md).
