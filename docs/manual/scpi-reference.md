@@ -450,8 +450,9 @@ Functions:
 
 - `FETCh:BURDen?` uses the shunt in use (or the resistance set with
   `POWer:BURDen`); DC readings are signed, AC and AC+DC are RMS. Outside the
-  current functions it answers `+9.9E37` with `Data stale`.
-- `DISPlay:BURDen` shows the burden voltage on the DMM page (DC A and AC A).
+  current functions it answers `+9.9E37` with `Data stale`. In the nA range
+  it always uses the 1.36 kΩ of the V/Ω input.
+- `DISPlay:BURDen` shows the burden voltage on the DMM page (DC A, AC A, nA).
   Stored.
 
 ## CALCulate: hold, statistics, limits, smoothing

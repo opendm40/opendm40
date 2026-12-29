@@ -848,6 +848,9 @@ fn na_leg_ohm(leg: u8, g: f32, g10: f32, mv1: f32) -> f32 {
 /// Per leg: the ohm row's nominal (ohm) and its gain in the calibration
 /// record (r4, r3, r1); amps to the shown unit, decimals, the unit.
 const NA_NOM: [(f32, u32); 3] = [(1.0e6, 0x134), (1.0e5, 0x130), (1.0e3, 0x128)];
+/// The input's resistance (ohm, measured): the burden voltage is I x this,
+/// in mV; 2 decimals, 1 on the 1 kohm leg (0.84 V at full scale).
+const NA_OHM: f32 = 1360.0;
 const NA_SHOW: [(f32, u8, &str); 3] = [(1e9, 2, "nA"), (1e6, 3, "\u{b5}A"), (1e6, 2, "\u{b5}A")];
 
 /// The 600 Mohm phase cycle and its RAM-only tuning (SCPI DBG:OHM6).
@@ -5599,7 +5602,13 @@ impl Dmm {
         let (u, dec, unit) = NA_SHOW[leg as usize];
         let x = a * u;
         let ol = leg == NA_TOP && x.abs() > 600.0 * self.over();
-        Some(self.reading(if ol { Val::ol(dec, unit) } else { Val::new(x, dec, unit) }, a))
+        let main = if ol { Val::ol(dec, unit) } else { Val::new(x, dec, unit) };
+        let mut rd = self.reading(main, a);
+        if self.burden_show {
+            // aux2 as in AC A: the "V/ohm jack" label has aux1's place.
+            rd.aux2 = Some(Val { v: a * (NA_OHM * 1e3), dec: 2 - leg / NA_TOP, unit: "mV", ..main });
+        }
+        Some(rd)
     }
 
     /// AC+DC reading (either phase): hypot(AC filtered, DC part), parts in
@@ -6023,7 +6032,8 @@ impl Dmm {
     }
 
     /// FETC:BURD?: the burden voltage (V) of a reading of a current function
-    /// (DC signed, AC / AC+DC the RMS) with the R_path of its shunt; None
+    /// (DC signed, AC / AC+DC the RMS) with the R_path of its shunt (nA: the
+    /// input's resistance); None
     /// outside the A functions, in the power meter or over range. AUTO
     /// coupling: the total RMS (AC+DC) as in AC+DC, not the part shown
     /// (that is what drops across the shunt; a mixed signal's shown part
@@ -6041,7 +6051,7 @@ impl Dmm {
         } else {
             r.si
         };
-        Some(i * self.pw.r_path[u as usize])
+        Some(i * if is_na(r.mode, r.range) { NA_OHM } else { self.pw.r_path[u as usize] })
     }
 
     fn poll_ohm(&mut self, clk: &mut Clock, now: u64) -> Option<Reading> {

@@ -56,6 +56,7 @@ try:
         except (Exception, SystemExit):
             time.sleep(1)
     q = lambda c: U.usbtmc_query(d, c).strip()
+    q('DISP:BURD ON;:SYST:ERR?')
     q('CONF:CURR:DC 100E-9;:SYST:ERR?')
     check(float(q('CURR:RANG?')) == 6e-7, 'CURR:RANG? 600 nA')
     log = []
@@ -76,6 +77,8 @@ try:
     time.sleep(7)
     v = float(q('FETC?'))
     check(abs(v - 2e-8) < 2e-10, 'chosen again under 20 nA: %+.4e' % v)
+    b = float(q('FETC:BURD?'))
+    check(abs(b - 2e-8 * 1360) < 1e-6, 'FETC:BURD? of 20 nA: %.3e V (x 1360 ohm)' % b)
     # REL on in nA; the current then goes to uA (the script): REL ends with the unit, nA stays.
     q('DBG:TAP 440,224;:SYST:ERR?')
     time.sleep(1.5)

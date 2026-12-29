@@ -1183,8 +1183,9 @@ impl DmmView {
                 None if self.last_aux[i] => {
                     // aux1 from the burden caption's left edge (8; empty
                     // otherwise outside AC+DC); AC+DC / AUTO (a placeholder
-                    // without its parts): from the part's tag slot.
-                    let x0 = if i == 0 || r.parts() { AUX_TAG_X[i] } else { vx - 30 };
+                    // without its parts): from the part's tag slot. aux2:
+                    // from its caption's (burden, 4-20 mA).
+                    let x0 = if i == 0 || r.parts() { AUX_TAG_X[i] } else { 256 };
                     lcd::fill_rect(x0 as u16, 36, (ux + 76 - x0) as u16, 30, BG);
                     if i == 0 && self.last_iohm != 255 {
                         self.last_iohm = 254;

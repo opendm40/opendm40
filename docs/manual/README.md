@@ -1073,11 +1073,13 @@ Multimeter > Burden voltage: ON (A, mA, uA)**. Default OFF.
 - DC: the burden voltage above the reading, on the left, labelled
   **Burden**.
 - AC: above the reading on the right, instead of the duty cycle.
+- nA range: above the reading on the right.
 - Not shown in AC+DC, AUTO coupling or the power meter.
 - It is computed from the shunt resistance alone (10 mΩ for A, 0.5 Ω for
-  mA, 47.5 Ω for µA); the fuse and the wiring add a little more.
+  mA, 47.5 Ω for µA); the fuse and the wiring add a little more. In the nA
+  range: from the 1.36 kΩ of the input.
 - At full scale: 100 mV (10 A), 60 mV (6 A), 300 mV (600 mA), 30 mV
-  (60 mA), 285 mV (6 mA), 28.5 mV (600 µA).
+  (60 mA), 285 mV (6 mA), 28.5 mV (600 µA), 0.82 V (nA range, 600 µA).
 
 ![123.45 µA; the burden voltage, 5.9 mV, above it](img/burden.png)
 
