@@ -49,6 +49,8 @@ the source URL.
 | [3peak-3pa1030-reva1.pdf](3peak-3pa1030-reva1.pdf) | 3PA1030 Complete 10-Bit, 50-MSPS, CMOS ADC, Rev.A.1 (2024-12-30) | 3PEAK | https://static.3peak.com/res/doc/ds/Datasheet_3PA1030.pdf | BOM only (under the scope shield); 10-bit bus in code |
 | [gainsil-gs8091.pdf](gainsil-gs8091.pdf) | GS8091/8092/8094/8091N/8092N 350 MHz CMOS Rail-to-Rail Output Opamps, March 2020 REV_V1 | Gainsil | http://www.gainsil.com/images/product/28_2.pdf | BOM only ("8091"), unconfirmed |
 | [ti-cd74hc4051-schs122o.pdf](ti-cd74hc4051-schs122o.pdf) | CDx4HC405x, CD4HCT405x analog multiplexer, SCHS122O (rev. January 2026) | Texas Instruments | https://www.ti.com/lit/ds/symlink/cd74hc4051.pdf | BOM "HC4051" / RE header "HCF4051": the maker of the actual chip is unknown; this is a generic 4051 reference |
+| [ruichips-ru30j30m.pdf](ruichips-ru30j30m.pdf) | RU30J30M Dual N-Channel Advanced Power MOSFET, 30 V / 30 A, Rev. A (Nov. 2017) | Ruichips Semiconductor (www.ruichips.com) | https://atta.szlcsc.com/upload/public/pdf/source/20210511/C2803361_7890720465F57847091A887B840F5815.pdf (szlcsc, distributor) | photo marking RU30J30M |
+| [diodes-fmmt619.pdf](diodes-fmmt619.pdf) | FMMT619 NPN transistor, DS33236 Rev. 10 - 2 (Dec. 2022) | Diodes Incorporated | https://www.diodes.com/assets/Datasheets/FMMT619.pdf | photo marking 619 |
 
 Not included:
 
@@ -61,5 +63,6 @@ Not included:
 - SGM3157: SG Micro, https://www.sg-micro.com/product/SGM3157 (not stored).
 - TPH2501 (3PEAK): https://en.sekorm.com/doc/1002961.html (not stored; no
   3PEAK URL recorded).
-- RUH30J51M, EL3H7, FMMT619, LT61-1xx transformers, the power-path
-  parts: not searched yet (markings from the BOM / chat reports only).
+- RUH30J51M, EL3H7, LT61-1xx transformers, the power-path parts: not
+  searched yet.
+- S6694 (A-range MOSFET pair on V1.2): maker not identified.

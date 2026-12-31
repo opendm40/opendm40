@@ -291,8 +291,10 @@ end-to-end scale of every row, and that is what the model reproduces per row
    deviates from sum(X^2)); the 2.04 Hz beat and the 13 us window structure are
    empirical. Modelled as an option (`beat`), off by default.
 3. Temperature sensor constants (section 7): stock constants vs datasheet TOS.
-4. The CNT pin source on the DM40 board (mode 14 alternates it with the comparator).
-5. The exact DM40 PA / PB wiring (ohm reference resistors on PA2..PA7, divider
-   taps, shunts): inferred from the stock scaling only.
+4. Answered (board V1.2): CNT gets the V/ohm input through a photorelay on PC7 and a
+   capacitor ([`hw/README.md`](../../hw/README.md#dmm-front-end-hy3131)).
+5. The DM40 PA / PB wiring: the divider taps and shunts are traced on a V1.2 board
+   ([`hw/README.md`](../../hw/README.md#dmm-front-end-hy3131)); PB5, PA0..PA3 and the parts
+   on PB4 are not.
 6. Whether reserved register bits read back as written (the model keeps them,
    except the bits the datasheet marks "0").

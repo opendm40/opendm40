@@ -34,7 +34,7 @@ emu/hy3131/ref/           transcribed register map and mux tables
 [`DM40Frontend.cs`](DM40Frontend.cs) (`Dm40Frontend`) sits between the jacks and the chip. The
 user says what is **connected** to V-ohm / COM / A; the firmware's own relay
 pulses (PA9 / PA10 latching pair = V/A path or the ohm-mV network, PE0 / PE1 =
-A / mA / none shunt, PC7 = frequency mode; [`firmware/src/dmm.rs`](../../firmware/src/dmm.rs) relay_pa /
+A / mA / none shunt, PC7 = the frequency input's photorelay; [`firmware/src/dmm.rs`](../../firmware/src/dmm.rs) relay_pa /
 relay_pe / pc7, stock FUN_08012780 / FUN_080127be) and its [HY3131](../../hw/datasheets/hycon-hy3131-datasheet-v10.pdf) row decide
 the route, so a fixed connection behaves like on the real meter when the
 function changes:
